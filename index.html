@@ -55,7 +55,7 @@
 <script>
 const $=s=>document.querySelector(s);
 const seed={jobs:[{id:1,title:"Senior Compensation Analyst",department:"People & Rewards",location:"Delhi / Hybrid",status:"Open",type:"Full-time"},{id:2,title:"Talent Acquisition Partner",department:"Human Resources",location:"Gurugram",status:"Open",type:"Full-time"},{id:3,title:"HR Data Analyst",department:"People Analytics",location:"Remote",status:"On hold",type:"Contract"}],candidates:[{id:1,name:"Aarav Mehta",role:"Compensation Analyst",email:"aarav@example.com",skills:"compensation, salary surveys, excel, analytics",stage:"Screening",source:"LinkedIn"},{id:2,name:"Isha Kapoor",role:"Talent Acquisition Specialist",email:"isha@example.com",skills:"recruitment, sourcing, stakeholder management",stage:"Interview",source:"Referral"},{id:3,name:"Kabir Shah",role:"HR Data Analyst",email:"kabir@example.com",skills:"excel, sql, power bi, analytics",stage:"Applied",source:"Careers page"},{id:4,name:"Mira Rao",role:"Rewards Consultant",email:"mira@example.com",skills:"compensation, job evaluation, salary surveys",stage:"Offer",source:"Referral"}]};
-let db;try{db=JSON.parse(localStorage.getItem("vhire-data"))||seed}catch{db=seed}
+let db;try{const stored=JSON.parse(localStorage.getItem("vhire-data")||"null");db=stored&&Array.isArray(stored.jobs)&&Array.isArray(stored.candidates)?{...seed,...stored,jobs:stored.jobs,candidates:stored.candidates}:seed}catch{db=seed}
 const save=()=>localStorage.setItem("vhire-data",JSON.stringify(db));
 const brandDefaults={company:"VHire Demo Agency",brand:"VHire",tagline:"Recruit better, together.",color:"#4169e1"};
 function getBrand(){try{return {...brandDefaults,...JSON.parse(localStorage.getItem("vhire-brand")||"{}")}}catch{return {...brandDefaults}}}
@@ -133,6 +133,6 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMobileNav()});
 document.addEventListener("submit",e=>{if(e.target&&e.target.id==="brandForm"){e.preventDefault();const data=Object.fromEntries(new FormData(e.target).entries());localStorage.setItem("vhire-brand",JSON.stringify(data));render("workspace");toast("Brand preview saved on this device")}});
 $("#closeModal").onclick=closeModal;$("#cancelModal").onclick=closeModal;$("#saveModal").onclick=saveForm;$("#modalForm").addEventListener("submit",e=>{e.preventDefault();saveForm()});
 $("#menuBtn").setAttribute("aria-controls","nav");$("#menuBtn").setAttribute("aria-expanded","false");$("#menuBtn").onclick=toggleMobileNav;
-render("overview");
+try{render("overview")}catch(err){console.error("VHire startup error:",err);const root=$("#content");if(root)root.innerHTML='<div class="card"><h2>VHire could not load your saved workspace</h2><p>We recovered the app shell. Please use Reset workspace data below to load the demo workspace.</p><button class="btn primary" onclick="localStorage.removeItem(\'vhire-data\');location.reload()">Reset workspace data</button></div>'}
 </script>
 </body></html>
