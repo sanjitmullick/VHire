@@ -46,7 +46,7 @@
 <div class="modal-back" id="modalBack"><div class="modal"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="eyebrow">VHire workspace</div><h2 id="modalTitle">Add record</h2><div class="sub" id="modalSub">Create a new record</div></div><button class="btn small" id="closeModal">✕</button></div><form class="form" id="modalForm"></form><div class="modal-actions"><button class="btn" id="cancelModal" type="button">Cancel</button><button class="btn primary" id="saveModal" type="button">Save record</button></div></div></div>
 <button class="vh-chat-launch" id="vhChatToggle" type="button" aria-expanded="false">✦ VHire Assistant</button>
 <section class="vh-chat-panel" id="vhChatPanel" aria-label="VHire Assistant">
- <div class="vh-chat-head"><div><b>✦ VHire Assistant</b><small>AI recruitment copilot · Cloudflare Workers AI</small></div><button id="vhChatClose" type="button" aria-label="Close assistant" style="background:transparent;color:white;border:0;font-size:22px">×</button></div>
+ <div class="vh-chat-head"><div><b>✦ VHire Assistant</b><small>AI recruitment copilot · Profile context only</small></div><button id="vhChatClose" type="button" aria-label="Close assistant" style="background:transparent;color:white;border:0;font-size:22px">×</button></div>
  <div class="vh-chat-log" id="vhChatLog"><div class="vh-chat-msg bot">I'm VHire AI Copilot. Ask me about recruitment strategy, job descriptions, sourcing, candidate comparisons, interview plans or your workspace. I'll explain my reasoning and flag missing evidence. What are you working on?</div></div>
  <div class="vh-chat-quick"><button type="button" data-chat="Give me a hiring overview">Hiring overview</button><button type="button" data-chat="Which candidates need follow-up?">Follow-ups</button><button type="button" data-chat="Help me compare candidates">Compare candidates</button><button type="button" data-chat="Draft an outreach message">Draft outreach</button></div>
  <form class="vh-chat-form" id="vhChatForm"><input id="vhChatInput" autocomplete="off" placeholder="Ask about your hiring…" aria-label="Message VHire Assistant"><button type="submit">Send</button></form>
@@ -112,7 +112,7 @@ const vhChatHistory=[];
 let vhChatBusy=false;
 function vhWorkspaceContext(){
  const safe=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined&&o[k]!==null&&o[k]!=="").map(k=>[k,String(o[k]).slice(0,1600)]));
- return {jobs:db.jobs.map(j=>safe(j,["id","title","department","location","status","type","description","requirements"])),candidates:db.candidates.map(c=>safe(c,["id","name","role","skills","stage","source","experience","education","location","summary","notes","resumeText","cvText","parsedText"])),note:"Candidate contact details are excluded. Resume text is shared with the AI only if already stored in the listed resume text fields."};
+ return {jobs:db.jobs.map(j=>safe(j,["id","title","department","location","status","type","description","requirements"])),candidates:db.candidates.map(c=>safe(c,["id","name","role","skills","stage","source","experience","education","location","summary"])),note:"Candidate contact details are excluded. Raw CV text and contact details are not sent to the AI. Only basic candidate profile fields are shared for this chat."};
 }
 async function vhChatSend(value){
  const msg=value.trim();if(!msg||vhChatBusy)return;
