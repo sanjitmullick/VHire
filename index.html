@@ -46,8 +46,8 @@
 <div class="modal-back" id="modalBack"><div class="modal"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="eyebrow">VHire workspace</div><h2 id="modalTitle">Add record</h2><div class="sub" id="modalSub">Create a new record</div></div><button class="btn small" id="closeModal">✕</button></div><form class="form" id="modalForm"></form><div class="modal-actions"><button class="btn" id="cancelModal" type="button">Cancel</button><button class="btn primary" id="saveModal" type="button">Save record</button></div></div></div>
 <button class="vh-chat-launch" id="vhChatToggle" type="button" aria-expanded="false">✦ VHire Assistant</button>
 <section class="vh-chat-panel" id="vhChatPanel" aria-label="VHire Assistant">
- <div class="vh-chat-head"><div><b>✦ VHire Assistant</b><small>Recruiter copilot · Preview</small></div><button id="vhChatClose" type="button" aria-label="Close assistant" style="background:transparent;color:white;border:0;font-size:22px">×</button></div>
- <div class="vh-chat-log" id="vhChatLog"><div class="vh-chat-msg bot">Hi! I can help you understand your hiring pipeline, compare candidate evidence, identify follow-up actions and draft recruiter communications. What are you working on?</div></div>
+ <div class="vh-chat-head"><div><b>✦ VHire Assistant</b><small>AI recruitment copilot · Cloudflare Workers AI</small></div><button id="vhChatClose" type="button" aria-label="Close assistant" style="background:transparent;color:white;border:0;font-size:22px">×</button></div>
+ <div class="vh-chat-log" id="vhChatLog"><div class="vh-chat-msg bot">I'm VHire AI Copilot. Ask me about recruitment strategy, job descriptions, sourcing, candidate comparisons, interview plans or your workspace. I'll explain my reasoning and flag missing evidence. What are you working on?</div></div>
  <div class="vh-chat-quick"><button type="button" data-chat="Give me a hiring overview">Hiring overview</button><button type="button" data-chat="Which candidates need follow-up?">Follow-ups</button><button type="button" data-chat="Help me compare candidates">Compare candidates</button><button type="button" data-chat="Draft an outreach message">Draft outreach</button></div>
  <form class="vh-chat-form" id="vhChatForm"><input id="vhChatInput" autocomplete="off" placeholder="Ask about your hiring…" aria-label="Message VHire Assistant"><button type="submit">Send</button></form>
 </section>
@@ -108,18 +108,30 @@ function exportCSV(){let rows=[["Name","Target role","Email","Skills","Stage","S
 
 function vhChatAdd(text,who="bot"){const log=$("#vhChatLog"),node=document.createElement("div");node.className="vh-chat-msg "+who;node.textContent=text;log.appendChild(node);log.scrollTop=log.scrollHeight}
 function vhChatOpen(){const panel=$("#vhChatPanel"),open=!panel.classList.contains("open");panel.classList.toggle("open",open);$("#vhChatToggle").setAttribute("aria-expanded",String(open));if(open)$("#vhChatInput").focus()}
-function vhChatReply(raw){const q=raw.toLowerCase();const total=db.candidates.length,openJobs=db.jobs.filter(j=>j.status==="Open"),stages=["Applied","Screening","Interview","Offer","Hired","Rejected"];const stageSummary=stages.map(x=>x+": "+db.candidates.filter(c=>c.stage===x).length).join("\n");
-if(/overview|dashboard|pipeline|status|how.*going|hiring/.test(q)){const follow=db.candidates.filter(c=>["Applied","Screening","Interview","Offer"].includes(c.stage));return "Here is your current workspace snapshot:\n\nOpen jobs: "+openJobs.length+"\nTotal candidate profiles: "+total+"\n\nPipeline:\n"+stageSummary+"\n\nSuggested recruiter actions:\n"+(follow.length?follow.slice(0,5).map(c=>"• Review "+c.name+" ("+c.stage+") for the next documented step.").join("\n"):"• Add candidates to active roles.")+"\n\nThese are workflow prompts, not hiring decisions."}
-if(/follow.?up|next step|who.*contact|pending/.test(q)){const list=db.candidates.filter(c=>["Applied","Screening","Interview","Offer"].includes(c.stage));return list.length?"Candidates to review for follow-up:\n"+list.map(c=>"• "+c.name+" — "+c.role+" ("+c.stage+"). Check last contact, agreed timeline and candidate preferences before reaching out.").join("\n"):"No active candidates are currently recorded. Add candidates to begin tracking follow-ups."}
-if(/compare|shortlist|best candidate|who.*best|strongest/.test(q)){return "I can help compare evidence, but I won't declare a best candidate from incomplete profile data. Open Compare candidates, select 2–4 profiles and review role-related skills, experience evidence and missing information side by side. Use the same job criteria for everyone. I can also help interpret a comparison if you tell me the role and criteria."}
-if(/match|job description|fit|suitable|role/.test(q)){return "To review job alignment:\n1. Open Candidate matching.\n2. Select the relevant job.\n3. Review matching terms and the original CV evidence.\n\nThe current matching view uses basic keyword overlap only. It does not understand context or verify years of experience. Treat it as a search aid, not a suitability score."}
-if(/outreach|message|email|contact candidate/.test(q)){const c=db.candidates[0];return "Here is an editable outreach draft"+(c?" for "+c.name:"")+" (check the role and details before sending):\n\nSubject: Opportunity to discuss a role\n\nHi [Candidate name],\n\nI came across your profile and thought your experience may be relevant to an opportunity we are supporting for [Role] at [Company]. If you are open to exploring it, I would be happy to share more details and understand what you are looking for next.\n\nWould you be available for a brief conversation?\n\nBest,\n[Recruiter name]\n\nVHire has not sent this message."}
-if(/source|find candidate|linkedin/.test(q)){return "I can help create a sourcing query. Open Find candidates and enter the target title, skills and location. VHire will generate Google, Bing and LinkedIn search links. Search results must be reviewed manually; this prototype does not scrape profiles or import data automatically."}
-if(/upload|resume|cv/.test(q)){return "Open CV upload to add a PDF, DOCX or TXT resume. VHire extracts text in your browser and suggests basic profile fields for you to review. Use sample CVs only in this prototype because candidate data is stored locally, not in secure server storage."}
-if(/job|create vacancy|requisition/.test(q)){return "To add a vacancy, open Jobs and choose Create job. Add the title, department, location, employment type and status. If you share a job description here, I can help turn it into a structured list of job-related requirements."}
-if(/help|what can you do|capabilit/.test(q)){return "I can currently help with:\n• Summarising your candidate pipeline\n• Flagging profiles that may need recruiter follow-up\n• Explaining candidate matching limitations\n• Guiding you through CV upload and sourcing\n• Drafting outreach messages\n• Structuring job requirements\n\nI am a rule-based preview, not yet connected to a generative AI model. I cannot access external websites or send messages."}
-return "I can help with pipeline summaries, candidate follow-ups, job matching guidance, CV uploads, sourcing searches and outreach drafts. Try asking: “Give me a hiring overview” or “Draft an outreach message”.\n\nThis preview uses your current browser workspace data and is not yet powered by a live AI model."}
-function vhChatSend(value){const msg=value.trim();if(!msg)return;vhChatAdd(msg,"user");$("#vhChatInput").value="";vhChatAdd(vhChatReply(msg),"bot")}
+const vhChatHistory=[];
+let vhChatBusy=false;
+function vhWorkspaceContext(){
+ const safe=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined&&o[k]!==null&&o[k]!=="").map(k=>[k,String(o[k]).slice(0,1600)]));
+ return {jobs:db.jobs.map(j=>safe(j,["id","title","department","location","status","type","description","requirements"])),candidates:db.candidates.map(c=>safe(c,["id","name","role","skills","stage","source","experience","education","location","summary","notes","resumeText","cvText","parsedText"])),note:"Candidate contact details are excluded. Resume text is shared with the AI only if already stored in the listed resume text fields."};
+}
+async function vhChatSend(value){
+ const msg=value.trim();if(!msg||vhChatBusy)return;
+ vhChatBusy=true;const input=$("#vhChatInput"),send=$("#vhChatForm button");input.disabled=true;send.disabled=true;
+ vhChatAdd(msg,"user");input.value="";
+ const pending=document.createElement("div");pending.className="vh-chat-msg bot";pending.textContent="Thinking…";$("#vhChatLog").appendChild(pending);
+ try{
+  const response=await fetch("https://llm-chat-app-template.sanjitmullick75.workers.dev/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:[...vhChatHistory,{role:"user",content:msg}],context:vhWorkspaceContext()})});
+  if(!response.ok){let detail="";try{detail=(await response.json()).error||""}catch{}throw new Error(detail||"AI service returned "+response.status)}
+  if(!response.body)throw new Error("The AI response stream was unavailable.");
+  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",answer="";
+  const consume=chunk=>{buffer+=chunk;const events=buffer.replace(/\r/g,"").split("\n\n");buffer=events.pop()||"";for(const event of events){const data=event.split("\n").filter(x=>x.startsWith("data:")).map(x=>x.slice(5).trim()).join("\n");if(!data||data==="[DONE]")continue;try{const obj=JSON.parse(data),part=typeof obj.response==="string"?obj.response:(obj.choices?.[0]?.delta?.content||"");if(part){answer+=part;pending.textContent=answer;$("#vhChatLog").scrollTop=$("#vhChatLog").scrollHeight}}catch{}}};
+  while(true){const {done,value}=await reader.read();if(done)break;consume(decoder.decode(value,{stream:true}))}
+  consume(decoder.decode());if(buffer.trim())consume("\n\n");
+  if(!answer)throw new Error("The AI returned an empty response. Please try again.");
+  vhChatHistory.push({role:"user",content:msg},{role:"assistant",content:answer});if(vhChatHistory.length>20)vhChatHistory.splice(0,vhChatHistory.length-20);
+ }catch(err){pending.textContent="I couldn't reach the AI assistant: "+err.message+" Please try again in a moment."}
+ finally{vhChatBusy=false;input.disabled=false;send.disabled=false;input.focus();$("#vhChatLog").scrollTop=$("#vhChatLog").scrollHeight}
+}
 $("#vhChatToggle").addEventListener("click",vhChatOpen);$("#vhChatClose").addEventListener("click",vhChatOpen);
 $("#vhChatForm").addEventListener("submit",e=>{e.preventDefault();vhChatSend($("#vhChatInput").value)});
 document.querySelectorAll("[data-chat]").forEach(b=>b.addEventListener("click",()=>vhChatSend(b.dataset.chat)));
