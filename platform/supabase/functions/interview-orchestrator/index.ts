@@ -35,7 +35,7 @@ async function askInterviewAI(instruction: string): Promise<string | null> {
 }
 function parseModelJson<T>(raw: string | null): T | null {
   if (!raw) return null;
-  const cleaned = raw.replace(/^`+`+`?json?/i, "").replace(/`+`+`?$/, "").trim();
+  const cleaned = raw.replace(/^\\x60{3}(?:json)?\\s*/i, "").replace(/\\s*\\x60{3}$/, "").trim();
   try { return JSON.parse(cleaned) as T; } catch {
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (!match) return null;
