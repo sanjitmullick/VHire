@@ -1,68 +1,85 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
-type Membership = { tenant_id: string; role: string; status: string; tenants?: { name: string; slug?: string } | null };
-type Profile = { user_id: string; account_type: "candidate" | "recruiter"; display_name: string };
+type Profile={user_id:string;account_type:"candidate"|"recruiter";display_name:string};
+type Membership={tenant_id:string;role:string;tenants?:{name:string}|null};
+type Job={id:string;tenant_id:string;title:string;description:string;location:string|null;employment_type:string;required_skills:string[];status:string;created_at:string};
+type Application={id:string;job_id:string;candidate_user_id:string;status:string;created_at:string;jobs?:{title:string}|null};
+type Evidence={id:string;evidence_type:string;title:string;description:string;source:string;verification_status:string};
 
-export default function App() {
-  const [session,setSession]=useState<Session|null>(null);
-  const [email,setEmail]=useState(""); const [password,setPassword]=useState("");
-  const [displayName,setDisplayName]=useState(""); const [organizationName,setOrganizationName]=useState("");
-  const [accountType,setAccountType]=useState<"candidate"|"recruiter">("recruiter");
-  const [mode,setMode]=useState<"signin"|"signup">("signin");
-  const [busy,setBusy]=useState(false); const [message,setMessage]=useState("");
-  const [profile,setProfile]=useState<Profile|null>(null); const [memberships,setMemberships]=useState<Membership[]>([]);
-  const [needsSetup,setNeedsSetup]=useState(false);
+export default function App(){
+ const [session,setSession]=useState<Session|null>(null),[email,setEmail]=useState(""),[password,setPassword]=useState("");
+ const [name,setName]=useState(""),[org,setOrg]=useState(""),[kind,setKind]=useState<"candidate"|"recruiter">("recruiter"),[mode,setMode]=useState<"signin"|"signup">("signin");
+ const [profile,setProfile]=useState<Profile|null>(null),[memberships,setMemberships]=useState<Membership[]>([]),[setup,setSetup]=useState(false);
+ const [jobs,setJobs]=useState<Job[]>([]),[applications,setApplications]=useState<Application[]>([]),[evidence,setEvidence]=useState<Evidence[]>([]);
+ const [headline,setHeadline]=useState(""),[location,setLocation]=useState(""),[skills,setSkills]=useState(""),[experience,setExperience]=useState(""),[cvPath,setCvPath]=useState("");
+ const [jobTitle,setJobTitle]=useState(""),[jobDesc,setJobDesc]=useState(""),[jobLocation,setJobLocation]=useState(""),[jobSkills,setJobSkills]=useState("");
+ const [evTitle,setEvTitle]=useState(""),[evDesc,setEvDesc]=useState(""),[evType,setEvType]=useState("skill");
+ const [tab,setTab]=useState("overview"),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
 
-  useEffect(()=>{ if(!supabase)return; supabase.auth.getSession().then(({data})=>setSession(data.session));
-    const {data:listener}=supabase.auth.onAuthStateChange((_event,next)=>setSession(next));
-    return ()=>listener.subscription.unsubscribe(); },[]);
-
-  useEffect(()=>{ if(!supabase||!session?.user.id){setProfile(null);setMemberships([]);setNeedsSetup(false);return;}
-    let alive=true;
-    (async()=>{ const [{data:p,error:pe},{data:m,error:me}]=await Promise.all([
-      supabase!.from("user_profiles").select("user_id,account_type,display_name").eq("user_id",session.user.id).maybeSingle(),
-      supabase!.from("tenant_memberships").select("tenant_id,role,status,tenants(name,slug)").eq("user_id",session.user.id).eq("status","active")
-    ]);
-    if(!alive)return;
-    if(pe||me){setMessage("We couldn't load your account. Refresh and try again.");return;}
-    setProfile(p as Profile|null);setMemberships((m??[]) as unknown as Membership[]);setNeedsSetup(!p);
-    if(!p){const meta=session.user.user_metadata??{};if(meta.display_name)setDisplayName(String(meta.display_name));
-      if(meta.account_type==="candidate"||meta.account_type==="recruiter")setAccountType(meta.account_type);
-      if(meta.organization_name)setOrganizationName(String(meta.organization_name));}
-    })(); return()=>{alive=false;}; },[session?.user.id]);
-
-  async function submitAuth(event:FormEvent){event.preventDefault();if(!supabase)return;setBusy(true);setMessage("");
-    const result=mode==="signin"?await supabase.auth.signInWithPassword({email,password}):
-      await supabase.auth.signUp({email,password,options:{data:{display_name:displayName.trim(),account_type:accountType,organization_name:organizationName.trim()}}});
-    setBusy(false);if(result.error)setMessage(result.error.message);
-    else if(mode==="signup"&&!result.data.session)setMessage("Account created. Confirm your email, then sign in to finish setup.");
-    else if(mode==="signup")setMessage("Account created. Complete your VHire setup below.");
+ useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>setSession(data.session));const {data:l}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>l.subscription.unsubscribe()},[]);
+ async function loadWorkspace(userId:string){
+  if(!supabase)return;
+  const [{data:p,error:pe},{data:m,error:me}]=await Promise.all([
+   supabase.from("user_profiles").select("user_id,account_type,display_name").eq("user_id",userId).maybeSingle(),
+   supabase.from("tenant_memberships").select("tenant_id,role,tenants(name)").eq("user_id",userId).eq("status","active")
+  ]);
+  if(pe||me){setMessage("Unable to load account data. Check database policies.");return}
+  setProfile(p as Profile|null);setMemberships((m??[]) as unknown as Membership[]);setSetup(!p);
+  if(p){const meta=(session?.user.user_metadata??{});setName(p.display_name);setKind(p.account_type);setOrg(String(meta.organization_name??""))}
+ }
+ useEffect(()=>{if(session?.user.id)void loadWorkspace(session.user.id);else{setProfile(null);setMemberships([]);setSetup(false)}},[session?.user.id]);
+ async function loadData(){
+  if(!supabase||!session||!profile)return;
+  if(profile.account_type==="candidate"){
+   const [{data:p},{data:j},{data:a},{data:e}]=await Promise.all([
+    supabase.from("candidate_profiles").select("*").eq("user_id",session.user.id).maybeSingle(),
+    supabase.from("jobs").select("*").eq("status","open").order("created_at",{ascending:false}),
+    supabase.from("applications").select("id,job_id,candidate_user_id,status,created_at,jobs(title)").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
+    supabase.from("passport_evidence").select("*").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false})
+   ]);
+   setHeadline(p?.headline??"");setLocation(p?.location??"");setSkills((p?.skills??[]).join(", "));setExperience(p?.experience_years==null?"":String(p.experience_years));setCvPath(p?.cv_object_path??"");
+   setJobs((j??[]) as Job[]);setApplications((a??[]) as unknown as Application[]);setEvidence((e??[]) as Evidence[]);
+  }else{
+   const tenantIds=memberships.map(m=>m.tenant_id);
+   if(!tenantIds.length)return;
+   const [{data:j},{data:a}]=await Promise.all([
+    supabase.from("jobs").select("*").in("tenant_id",tenantIds).order("created_at",{ascending:false}),
+    supabase.from("applications").select("id,job_id,candidate_user_id,status,created_at,jobs(title)").in("tenant_id",tenantIds).order("created_at",{ascending:false})
+   ]);
+   setJobs((j??[]) as Job[]);setApplications((a??[]) as unknown as Application[]);
   }
-
-  async function completeSetup(event:FormEvent){event.preventDefault();if(!supabase||!session)return;setBusy(true);setMessage("");
-    const {data,error}=await supabase.functions.invoke("complete-onboarding",{body:{account_type:accountType,display_name:displayName.trim(),organization_name:organizationName.trim()}});
-    setBusy(false);if(error){let detail=error.message;try{const payload=await error.context?.json();if(payload?.error)detail=payload.error;}catch{/* use SDK message */}setMessage(detail);return;}
-    setProfile(data.profile as Profile);setMemberships((data.memberships??[]) as Membership[]);setNeedsSetup(false);
-    setMessage(accountType==="recruiter"?"Your organisation workspace is ready.":"Your candidate account is ready.");
-  }
-  async function signOut(){if(!supabase)return;const {error}=await supabase.auth.signOut();setMessage(error?.message??"Signed out.");}
-
-  if(!isSupabaseConfigured)return <main className="page"><section className="panel welcome"><div className="brand"><span className="brand-mark">V</span><span>VHire</span></div><p className="eyebrow">PRODUCTION PLATFORM · PHASE 1</p><h1>Your recruitment workspace starts here.</h1><p className="muted">The backend is connected. Add the project URL and publishable key to the hosting environment to enable sign-in.</p><div className="notice"><strong>Frontend configuration required</strong><p>Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the deployment environment. Only use the publishable key in the browser. Never expose a secret/service-role key.</p></div></section></main>;
-
-  return <main className="page"><header className="topbar"><div className="brand"><span className="brand-mark">V</span><span>VHire</span></div><span className="pill">Secure platform preview</span></header>
-  {!session?<section className="panel auth"><p className="eyebrow">WELCOME TO VHIRE</p><h1>{mode==="signin"?"Sign in to your workspace":"Create your VHire account"}</h1><p className="muted">One account for candidates and recruitment teams.</p>
-    <div className="role-switch"><button type="button" className={accountType==="candidate"?"role-option selected":"role-option"} onClick={()=>setAccountType("candidate")}>I'm a candidate</button><button type="button" className={accountType==="recruiter"?"role-option selected":"role-option"} onClick={()=>setAccountType("recruiter")}>I'm a recruiter</button></div>
-    <form onSubmit={submitAuth}>{mode==="signup"&&<><label>Full name<input value={displayName} onChange={e=>setDisplayName(e.target.value)} autoComplete="name" maxLength={120} required/></label>{accountType==="recruiter"&&<label>Organisation name<input value={organizationName} onChange={e=>setOrganizationName(e.target.value)} autoComplete="organization" maxLength={160} required/></label>}</>}
-    <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} autoComplete={mode==="signin"?"current-password":"new-password"} required/></label><button disabled={busy}>{busy?"Please wait…":mode==="signin"?"Sign in":"Create account"}</button></form>
-    <button className="link-button" onClick={()=>{setMode(mode==="signin"?"signup":"signin");setMessage("");}}>{mode==="signin"?"New to VHire? Create an account":"Already registered? Sign in"}</button>{message&&<p className="feedback" role="status">{message}</p>}
-  </section>:needsSetup?<section className="panel auth"><p className="eyebrow">COMPLETE YOUR PROFILE</p><h1>Let's set up your VHire account.</h1><p className="muted">Choose how you'll use VHire.</p>
-    <div className="role-switch"><button type="button" className={accountType==="candidate"?"role-option selected":"role-option"} onClick={()=>setAccountType("candidate")}>Candidate</button><button type="button" className={accountType==="recruiter"?"role-option selected":"role-option"} onClick={()=>setAccountType("recruiter")}>Recruiter</button></div>
-    <form onSubmit={completeSetup}><label>Full name<input value={displayName} onChange={e=>setDisplayName(e.target.value)} maxLength={120} required/></label>{accountType==="recruiter"&&<label>Organisation name<input value={organizationName} onChange={e=>setOrganizationName(e.target.value)} maxLength={160} required/></label>}<button disabled={busy}>{busy?"Setting up…":"Complete account setup"}</button></form>{message&&<p className="feedback" role="status">{message}</p>}<button className="secondary" onClick={signOut}>Sign out</button>
-  </section>:<section className="panel dashboard"><p className="eyebrow">{profile?.account_type==="candidate"?"CANDIDATE ACCOUNT":"RECRUITER WORKSPACE"}</p><h1>Welcome, {profile?.display_name?.split(" ")[0]??"to VHire"}.</h1><p className="muted">{session.user.email}</p>
-    {profile?.account_type==="recruiter"?<><div className="notice"><strong>Your organisation workspace</strong><p>{memberships.map(m=>m.tenants?.name).filter(Boolean).join(", ")||"Workspace ready."}</p></div><p className="small">Your access: {memberships.map(m=>m.role.replace("_"," ")).join(", ")||"No active role"}</p></>:<div className="notice"><strong>Your candidate account is ready</strong><p>Your account is set up. Candidate profile, CV upload and job applications are the next modules.</p></div>}
-    <button className="secondary" onClick={signOut}>Sign out</button>{message&&<p className="feedback" role="status">{message}</p>}
-  </section>}<footer>VHire · Candidate privacy and human-led hiring decisions come first.</footer></main>;
+ }
+ useEffect(()=>{if(profile)void loadData()},[profile?.user_id,memberships.length]);
+ async function authSubmit(e:FormEvent){e.preventDefault();if(!supabase)return;setBusy(true);setMessage("");
+  const r=mode==="signin"?await supabase.auth.signInWithPassword({email,password}):await supabase.auth.signUp({email,password,options:{data:{display_name:name.trim(),account_type:kind,organization_name:org.trim()}}});
+  setBusy(false);if(r.error)setMessage(r.error.message);else if(mode==="signup"&&!r.data.session)setMessage("Confirm your email, then sign in to finish account setup.");
+ }
+ async function finishSetup(e:FormEvent){e.preventDefault();if(!supabase)return;setBusy(true);const {data,error}=await supabase.functions.invoke("complete-onboarding",{body:{account_type:kind,display_name:name.trim(),organization_name:org.trim()}});setBusy(false);if(error){setMessage(error.message);return}setProfile(data.profile);setMemberships(data.memberships??[]);setSetup(false);setMessage("Your VHire account is ready.");}
+ async function saveCandidate(e:FormEvent){e.preventDefault();if(!supabase||!session)return;setBusy(true);const {error}=await supabase.from("candidate_profiles").upsert({user_id:session.user.id,headline,location,skills:skills.split(",").map(x=>x.trim()).filter(Boolean),experience_years:experience?Number(experience):null,cv_object_path:cvPath,cv_text_status:cvPath?"processing":"not_uploaded",updated_at:new Date().toISOString()});setBusy(false);setMessage(error?.message??"Candidate profile saved.");}
+ async function uploadCv(file?:File){if(!supabase||!session||!file)return;const allowed=["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","text/plain"];if(!allowed.includes(file.type)){setMessage("Upload a PDF, DOCX or TXT file.");return}if(file.size>10*1024*1024){setMessage("CV must be 10 MB or smaller.");return}setBusy(true);const path=session.user.id+"/"+crypto.randomUUID()+"-"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_");const {error}=await supabase.storage.from("candidate-cvs").upload(path,file,{upsert:false,contentType:file.type});setBusy(false);if(error){setMessage(error.message);return}setCvPath(path);setMessage("CV uploaded privately. Save your profile to attach it.");}
+ async function createJob(e:FormEvent){e.preventDefault();if(!supabase||!memberships[0])return;setBusy(true);const {error}=await supabase.from("jobs").insert({tenant_id:memberships[0].tenant_id,created_by:session?.user.id,title:jobTitle,description:jobDesc,location:jobLocation,required_skills:jobSkills.split(",").map(x=>x.trim()).filter(Boolean),status:"open"});setBusy(false);if(error)setMessage(error.message);else{setJobTitle("");setJobDesc("");setJobLocation("");setJobSkills("");setMessage("Job published.");void loadData()}}
+ async function apply(job:Job){if(!supabase||!session)return;const {error}=await supabase.from("applications").insert({job_id:job.id,tenant_id:job.tenant_id,candidate_user_id:session.user.id});setMessage(error?.code==="23505"?"You've already applied for this role.":error?.message??"Application submitted.");if(!error)void loadData()}
+ async function addEvidence(e:FormEvent){e.preventDefault();if(!supabase||!session)return;const {error}=await supabase.from("passport_evidence").insert({candidate_user_id:session.user.id,evidence_type:evType,title:evTitle,description:evDesc,source:"candidate_provided"});if(error)setMessage(error.message);else{setEvTitle("");setEvDesc("");setMessage("Evidence added to your Talent Passport.");void loadData()}}
+ async function updateApplication(a:Application,status:string){if(!supabase)return;const {error}=await supabase.from("applications").update({status,updated_at:new Date().toISOString()}).eq("id",a.id);setMessage(error?.message??"Application status updated.");if(!error)void loadData()}
+ async function signOut(){await supabase?.auth.signOut()}
+ const applied=new Set(applications.map(a=>a.job_id));
+ const recommended=useMemo(()=>jobs.map(j=>({job:j,score:j.required_skills.length?Math.round(j.required_skills.filter(s=>skills.toLowerCase().includes(s.toLowerCase())).length/j.required_skills.length*100):0})).sort((a,b)=>b.score-a.score),[jobs,skills]);
+ if(!isSupabaseConfigured)return <main className="page"><section className="panel welcome"><div className="brand"><span className="brand-mark">V</span>VHire</div><h1>Connect the platform to launch.</h1><p className="muted">Set the Supabase project URL and publishable key in the hosting environment.</p></section></main>;
+ return <main className="page"><header className="topbar"><div className="brand"><span className="brand-mark">V</span>VHire</div><span className="pill">Talent platform</span></header>
+ {!session?<section className="panel auth"><p className="eyebrow">WELCOME TO VHIRE</p><h1>{mode==="signin"?"Sign in":"Create your account"}</h1><div className="role-switch"><button type="button" className={kind==="candidate"?"role-option selected":"role-option"} onClick={()=>setKind("candidate")}>Candidate</button><button type="button" className={kind==="recruiter"?"role-option selected":"role-option"} onClick={()=>setKind("recruiter")}>Recruiter</button></div><form onSubmit={authSubmit}>{mode==="signup"&&<><label>Full name<input required value={name} onChange={e=>setName(e.target.value)}/></label>{kind==="recruiter"&&<label>Organisation<input required value={org} onChange={e=>setOrg(e.target.value)}/></label>}</>}<label>Email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required minLength={8} type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>{busy?"Please wait…":mode==="signin"?"Sign in":"Create account"}</button></form><button className="link-button" onClick={()=>setMode(mode==="signin"?"signup":"signin")}>{mode==="signin"?"Create an account":"Back to sign in"}</button>{message&&<p className="feedback">{message}</p>}</section>
+ :setup?<section className="panel auth"><p className="eyebrow">ACCOUNT SETUP</p><h1>Let's get you started.</h1><div className="role-switch"><button type="button" className={kind==="candidate"?"role-option selected":"role-option"} onClick={()=>setKind("candidate")}>Candidate</button><button type="button" className={kind==="recruiter"?"role-option selected":"role-option"} onClick={()=>setKind("recruiter")}>Recruiter</button></div><form onSubmit={finishSetup}><label>Full name<input required value={name} onChange={e=>setName(e.target.value)}/></label>{kind==="recruiter"&&<label>Organisation<input required value={org} onChange={e=>setOrg(e.target.value)}/></label>}<button disabled={busy}>Complete setup</button></form>{message&&<p className="feedback">{message}</p>}</section>
+ :<><section className="welcome-head"><div><p className="eyebrow">{profile?.account_type==="candidate"?"CANDIDATE PORTAL":"RECRUITER WORKSPACE"}</p><h1>Hello, {profile?.display_name?.split(" ")[0]}.</h1><p className="muted">{profile?.account_type==="recruiter"?memberships[0]?.tenants?.name:session.user.email}</p></div><button className="secondary compact" onClick={signOut}>Sign out</button></section>
+ <nav className="tabs">{(profile?.account_type==="candidate"?["overview","my profile","find jobs","applications","talent passport"]:["overview","jobs","applications"]).map(t=><button className={tab===t?"tab active":"tab"} key={t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+ {tab==="overview"&&<div className="stat-grid"><article className="stat"><span>{profile?.account_type==="candidate"?"Applications":"Open roles"}</span><strong>{profile?.account_type==="candidate"?applications.length:jobs.filter(j=>j.status==="open").length}</strong></article><article className="stat"><span>{profile?.account_type==="candidate"?"Passport evidence":"Applications received"}</span><strong>{profile?.account_type==="candidate"?evidence.length:applications.length}</strong></article><article className="stat"><span>Account</span><strong>{profile?.account_type==="candidate"?"Candidate":"Recruiter"}</strong></article></div>}
+ {profile?.account_type==="candidate"&&tab==="my profile"&&<section className="panel wide"><h2>Your candidate profile</h2><form onSubmit={saveCandidate}><label>Professional headline<input value={headline} onChange={e=>setHeadline(e.target.value)} placeholder="e.g. Compensation Analyst"/></label><label>Location<input value={location} onChange={e=>setLocation(e.target.value)}/></label><label>Skills, separated by commas<input value={skills} onChange={e=>setSkills(e.target.value)} placeholder="Excel, rewards, analytics"/></label><label>Years of experience<input type="number" min="0" max="60" step=".5" value={experience} onChange={e=>setExperience(e.target.value)}/></label><label>Upload CV (PDF, DOCX or TXT)<input type="file" accept=".pdf,.docx,.txt" onChange={e=>void uploadCv(e.target.files?.[0])}/></label><p className="small">{cvPath?"Private CV uploaded. Save profile to attach it.":"Your CV will be stored in a private bucket."}</p><button disabled={busy}>Save profile</button></form></section>}
+ {profile?.account_type==="candidate"&&tab==="find jobs"&&<><h2>Jobs matched to your skills</h2><p className="small">Match percentage reflects only text overlap with the skills you entered. It is not a prediction of job performance.</p><div className="cards">{recommended.map(({job,score})=><article className="job-card" key={job.id}><div className="job-top"><span className="pill">{score}% skill overlap</span><span className="small">{job.location??"Location flexible"}</span></div><h3>{job.title}</h3><p className="muted">{job.description}</p><p className="small">Skills: {job.required_skills.join(", ")||"Not specified"}</p><button disabled={applied.has(job.id)} onClick={()=>void apply(job)}>{applied.has(job.id)?"Applied":"Apply now"}</button></article>)}</div>{!jobs.length&&<p className="muted">No open jobs yet. Check back soon.</p>}</>}
+ {profile?.account_type==="candidate"&&tab==="applications"&&<><h2>Your applications</h2><div className="cards">{applications.map(a=><article className="job-card" key={a.id}><h3>{a.jobs?.title??"Job application"}</h3><span className="pill">{a.status.replace("_"," ")}</span><p className="small">Submitted {new Date(a.created_at).toLocaleDateString()}</p></article>)}</div></>}
+ {profile?.account_type==="candidate"&&tab==="talent passport"&&<section className="panel wide"><h2>Your Talent Passport</h2><p className="muted">Build reusable evidence. Candidate-provided and AI-assessed evidence is clearly distinguished from independently verified credentials.</p><form onSubmit={addEvidence}><label>Evidence type<select value={evType} onChange={e=>setEvType(e.target.value)}>{["experience","skill","project","qualification","certification","reference"].map(x=><option key={x}>{x}</option>)}</select></label><label>Title<input required value={evTitle} onChange={e=>setEvTitle(e.target.value)}/></label><label>Description<textarea value={evDesc} onChange={e=>setEvDesc(e.target.value)}/></label><button>Add evidence</button></form><div className="cards">{evidence.map(x=><article className="job-card" key={x.id}><span className="pill">{x.verification_status}</span><h3>{x.title}</h3><p>{x.description}</p><p className="small">{x.evidence_type} · {x.source.replace("_"," ")}</p></article>)}</div></section>}
+ {profile?.account_type==="recruiter"&&tab==="jobs"&&<><section className="panel wide"><h2>Publish a role</h2><form onSubmit={createJob}><label>Job title<input required value={jobTitle} onChange={e=>setJobTitle(e.target.value)}/></label><label>Location<input value={jobLocation} onChange={e=>setJobLocation(e.target.value)}/></label><label>Required skills, separated by commas<input value={jobSkills} onChange={e=>setJobSkills(e.target.value)}/></label><label>Job description<textarea required rows={5} value={jobDesc} onChange={e=>setJobDesc(e.target.value)}/></label><button disabled={busy||!memberships.length}>Publish job</button></form></section><h2>Your jobs</h2><div className="cards">{jobs.map(j=><article className="job-card" key={j.id}><span className="pill">{j.status}</span><h3>{j.title}</h3><p>{j.location}</p><p className="small">{j.required_skills.join(", ")}</p></article>)}</div></>}
+ {profile?.account_type==="recruiter"&&tab==="applications"&&<><h2>Applications received</h2><div className="cards">{applications.map(a=><article className="job-card" key={a.id}><h3>{a.jobs?.title??"Application"}</h3><p className="small">Candidate ID: {a.candidate_user_id}</p><select value={a.status} onChange={e=>void updateApplication(a,e.target.value)}>{["submitted","under_review","interview","client_review","offer","hired","not_selected","withdrawn"].map(x=><option key={x}>{x}</option>)}</select></article>)}</div></>}
+ {message&&<p className="feedback">{message}</p>}</>}
+ <footer>VHire · Evidence-led matching. Candidate consent. Human-led hiring decisions.</footer></main>
 }
