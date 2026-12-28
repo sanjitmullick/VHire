@@ -1,37 +1,38 @@
-# VHire production foundation (Phase 1)
+# VHire production platform
 
-This folder is the isolated production-platform foundation. The existing GitHub Pages prototype at the repository root is intentionally unchanged.
+The platform is being built separately from the existing root-level static recruiter prototype.
 
-## Initial implementation slice
+## Run locally
 
-- Supabase Auth is the proposed identity provider.
-- PostgreSQL is the system of record.
-- Tenant membership is checked on the server through PostgreSQL Row Level Security (RLS).
-- Audit events are append-only for authenticated tenant members.
-- Candidate sharing consent is stored as a first-class, tenant-scoped record.
-- No candidate CV files are stored in this initial slice.
+Requirements: Node.js 22+ and npm.
 
-## Apply locally in a Supabase project
+```bash
+cd platform
+npm install
+cp .env.example .env
+```
 
-1. Create a separate Supabase project for VHire development. Do not use production candidate data.
-2. Review the SQL migration in `supabase/migrations/`.
-3. Apply it using the Supabase CLI or SQL editor.
-4. Keep the Supabase service-role key server-side only. Never put it in browser code or commit it.
-5. Configure Auth redirect URLs only after the candidate/recruiter app has a trusted HTTPS origin.
+Set the Supabase project URL and public anon/publishable key in `.env`, then:
 
-The migration assumes Supabase's managed `auth.users` table and `auth.uid()` function. It is not intended for plain PostgreSQL without adapting those references.
+```bash
+npm run dev
+```
 
-## Security boundary
+For a production build:
 
-A browser-supplied tenant ID is never sufficient to grant access. Policies verify that the authenticated user has an active membership in the requested tenant. Application APIs must still validate role, object ownership, consent purpose and state transitions server-side.
+```bash
+npm run typecheck
+npm run build
+```
 
-## Not implemented yet
+Never place a Supabase service-role key in `VITE_*` variables or browser code.
 
-- Frontend authentication screens or a new React application
-- Private CV/object storage and signed upload/download endpoints
-- Tenant invitation and administration workflows
-- Interview/video provider integration
-- Email delivery
-- Production deployment or secrets configuration
+## Database
 
-Do not upload real candidate CVs until private storage, retention/deletion workflows, malware validation and access logging are implemented and tested.
+Apply the SQL migration in `supabase/migrations/` to a dedicated development Supabase project after reviewing it. The migration assumes Supabase Auth and its `auth.users` / `auth.uid()` objects.
+
+## Current scope
+
+This is an initial authentication and secure tenant data foundation, not a completed ATS. Workspace provisioning requires a trusted server-side endpoint and is intentionally not exposed as a client-side operation.
+
+See [implementation status](IMPLEMENTATION_STATUS.md) for remaining work and deployment limitations.
