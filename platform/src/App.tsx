@@ -42,7 +42,8 @@ export default function App(){
     supabase.from("jobs").select("*").eq("status","open").order("created_at",{ascending:false}),
     supabase.from("applications").select("id,job_id,tenant_id,candidate_user_id,status,created_at,jobs(title)").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
     supabase.from("passport_evidence").select("*").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
-    supabase.from("candidate_consents").select("id,tenant_id,purpose,recipient_name,status,expires_at").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false})
+    supabase.from("candidate_consents").select("id,tenant_id,purpose,recipient_name,status,expires_at").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
+    supabase.from("interviews").select("*").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false})
    ]);
    setHeadline(p?.headline??"");setLocation(p?.location??"");setSkills((p?.skills??[]).join(", "));setExperience(p?.experience_years==null?"":String(p.experience_years));setCvPath(p?.cv_object_path??"");
    setJobs((j??[]) as Job[]);setApplications((a??[]) as unknown as Application[]);setEvidence((e??[]) as Evidence[]);setConsents((c??[]) as Consent[]);setInterviews((i??[]) as Interview[]);
@@ -51,9 +52,10 @@ export default function App(){
    if(!tenantIds.length)return;
    const [{data:j},{data:a},{data:i}]=await Promise.all([
     supabase.from("jobs").select("*").in("tenant_id",tenantIds).order("created_at",{ascending:false}),
-    supabase.functions.invoke("recruiter-applications",{body:{tenant_ids:tenantIds}})
+    supabase.functions.invoke("recruiter-applications",{body:{tenant_ids:tenantIds}}),
+    supabase.from("interviews").select("*").in("tenant_id",tenantIds).order("created_at",{ascending:false})
    ]);
-   setJobs((j??[]) as Job[]);setApplications(((a as any)?.applications??[]) as Application[]);
+   setJobs((j??[]) as Job[]);setApplications(((a as any)?.applications??[]) as Application[]);setInterviews((i??[]) as Interview[]);
   }
  }
  useEffect(()=>{if(profile)void loadData()},[profile?.user_id,memberships.length]);
