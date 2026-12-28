@@ -1,56 +1,127 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LiveKitRoom, VideoConference, RoomAudioRenderer, ControlBar } from "@livekit/components-react";
 import "@livekit/components-styles";
 import { supabase } from "./lib/supabase";
 
 type RoomCredentials = { server_url: string; room_name: string; participant_token: string };
+type Question = { id: string; sequence: number; question_text: string; competency: string; question_type?: string };
 
 export function InterviewRoom({ interviewId }: { interviewId: string }) {
   const [credentials, setCredentials] = useState<RoomCredentials | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [started, setStarted] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [voiceState, setVoiceState] = useState("Voice answers are optional. You can type instead.");
+  const recognition = useRef<any>(null);
 
   useEffect(() => {
     let cancelled = false;
     async function connect() {
       if (!supabase) { setError("VHire is not connected to Supabase."); setLoading(false); return; }
-      const { data, error: invokeError } = await supabase.functions.invoke("livekit-room-token", {
-        body: { interview_id: interviewId },
-      });
+      const { data, error: invokeError } = await supabase.functions.invoke("livekit-room-token", { body: { interview_id: interviewId } });
       if (cancelled) return;
-      if (invokeError || data?.error) {
-        setError(data?.error ?? invokeError?.message ?? "Could not connect to the interview room.");
-      } else if (!data?.server_url || !data?.participant_token) {
-        setError("The interview room did not return valid connection details.");
-      } else {
-        setCredentials({ server_url: data.server_url, room_name: data.room_name, participant_token: data.participant_token });
-      }
+      if (invokeError || data?.error) setError(data?.error ?? invokeError?.message ?? "Could not connect to the interview room.");
+      else if (!data?.server_url || !data?.participant_token) setError("The interview room did not return valid connection details.");
+      else setCredentials({ server_url: data.server_url, room_name: data.room_name, participant_token: data.participant_token });
       setLoading(false);
     }
     void connect();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; recognition.current?.stop?.(); };
   }, [interviewId]);
 
+  useEffect(() => {
+    if (!started || !questions.length || completed) return;
+    const current = questions[0];
+    if (!current) return;
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(current.question_text);
+      utterance.rate = 0.96;
+      window.speechSynthesis.speak(utterance);
+    }
+  }, [started, questions, completed]);
+
+  async function startInterview() {
+    if (!supabase) return;
+    setBusy(true); setError("");
+    const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", { body: { action: "start", interview_id: interviewId } });
+    setBusy(false);
+    if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not start interview."); return; }
+    setQuestions(data.questions ?? []);
+    setStarted(true);
+  }
+
+  function startVoiceInput() {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) { setVoiceState("Speech recognition is not available in this browser. Please type your answer."); return; }
+    const instance = new SpeechRecognition();
+    recognition.current = instance;
+    instance.lang = "en-IN";
+    instance.continuous = true;
+    instance.interimResults = true;
+    instance.onresult = (event: any) => {
+      let transcript = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      if (transcript) setAnswer(previous => previous ? previous + " " + transcript : transcript);
+    };
+    instance.onerror = () => setVoiceState("Voice input stopped. You can continue by typing.");
+    instance.onend = () => setVoiceState("Voice input stopped.");
+    instance.start();
+    setVoiceState("Listening… speak clearly, then tap Stop voice input.");
+  }
+
+  function stopVoiceInput() { recognition.current?.stop?.(); setVoiceState("Voice input stopped."); }
+
+  async function submitAnswer() {
+    const current = questions[0];
+    if (!supabase || !current || answer.trim().length < 10) return;
+    setBusy(true); setError("");
+    const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", {
+      body: { action: "answer", interview_id: interviewId, question_id: current.id, answer_text: answer.trim() },
+    });
+    setBusy(false);
+    if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not save answer."); return; }
+    const next = data.next_question as Question | null;
+    setAnswer("");
+    if (next) setQuestions([next]);
+    else setQuestions([]);
+  }
+
+  async function finishInterview() {
+    if (!supabase) return;
+    setBusy(true);
+    const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", { body: { action: "complete", interview_id: interviewId } });
+    setBusy(false);
+    if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not complete interview."); return; }
+    setCompleted(true); window.speechSynthesis?.cancel?.();
+  }
+
   if (loading) return <div className="panel"><p>Preparing your secure interview room…</p></div>;
-  if (error) return <div className="panel"><h3>Unable to join interview</h3><p className="feedback">{error}</p><p className="small">If this continues, the VHire administrator should verify the LiveKit secrets in Supabase.</p></div>;
+  if (error && !credentials) return <div className="panel"><h3>Unable to join interview</h3><p className="feedback">{error}</p><p className="small">The VHire administrator may need to verify the LiveKit settings in Supabase.</p></div>;
   if (!credentials) return null;
 
   return <section className="panel wide">
-    <div className="job-top"><div><h2>Live interview</h2><p className="small">Room: {credentials.room_name}</p></div><span className="pill">Recording off</span></div>
-    <p className="small">Use the controls to enable your microphone or camera. VHire does not record this session.</p>
-    <LiveKitRoom
-      serverUrl={credentials.server_url}
-      token={credentials.participant_token}
-      connect={true}
-      video={true}
-      audio={true}
-      onDisconnected={() => setCredentials(null)}
-      data-lk-theme="default"
-      style={{ minHeight: "480px", background: "#111827", borderRadius: "14px", overflow: "hidden" }}
-    >
-      <VideoConference />
-      <RoomAudioRenderer />
-      <ControlBar controls={{ microphone: true, camera: true, screenShare: false, leave: true }} />
-    </LiveKitRoom>
+    <div className="job-top"><div><h2>Live AI interview</h2><p className="small">Room: {credentials.room_name}</p></div><span className="pill">Recording off</span></div>
+    <p className="small">Your interview is not recorded. The interviewer reads each question aloud where supported. You can answer by voice or text.</p>
+    {!started && !completed && <div className="panel"><h3>Ready to begin?</h3><p className="small">Allow microphone access if you want to use voice answers. You can always type your responses.</p><button disabled={busy} onClick={() => void startInterview()}>{busy ? "Starting…" : "Start AI interview"}</button></div>}
+    {started && !completed && <div className="panel">
+      <div className="job-top"><h3>Question {questions[0]?.sequence ?? "complete"}</h3><span className="pill">{questions[0]?.competency ?? "Interview"}</span></div>
+      {questions.length ? <>
+        <h3>{questions[0].question_text}</h3>
+        <label>Your answer<textarea rows={6} value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Describe the situation, what you personally did, and the outcome." /></label>
+        <div className="job-top"><button type="button" className="secondary" onClick={startVoiceInput}>Start voice input</button><button type="button" className="secondary" onClick={stopVoiceInput}>Stop voice input</button></div>
+        <p className="small">{voiceState}</p>
+        <button disabled={busy || answer.trim().length < 10} onClick={() => void submitAnswer()}>{busy ? "Saving…" : "Submit answer"}</button>
+      </> : <><p>All planned questions have been answered.</p><button disabled={busy} onClick={() => void finishInterview()}>{busy ? "Finishing…" : "Complete interview"}</button></>}
+    </div>}
+    {completed && <div className="panel"><h3>Interview completed</h3><p>Your responses have been saved as candidate-provided evidence. A human reviewer must make any hiring decision.</p></div>}
+    {error && <p className="feedback">{error}</p>}
+    <div className="panel"><h3>Video room</h3><LiveKitRoom serverUrl={credentials.server_url} token={credentials.participant_token} connect={true} video={true} audio={true} data-lk-theme="default" style={{ minHeight: "420px", background: "#111827", borderRadius: "14px", overflow: "hidden" }}>
+      <VideoConference /><RoomAudioRenderer /><ControlBar controls={{ microphone: true, camera: true, screenShare: false, leave: true }} />
+    </LiveKitRoom></div>
   </section>;
 }
