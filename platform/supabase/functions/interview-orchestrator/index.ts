@@ -98,7 +98,7 @@ Deno.serve(async (req: Request) => {
     const job = application.jobs as unknown as { title?: string; required_skills?: string[]; description?: string } | null;
     const skills = (job?.required_skills ?? []).filter((s: string) => typeof s === "string" && s.trim()).slice(0, 4);
     const aiPlan = parseModelJson<{questions?: {competency:string;question_text:string}[]}>(await askInterviewAI(
-      "Create an interview question plan as strict JSON only: {\\"questions\\":[{\\"competency\\":string,\\"question_text\\":string}]}. Role: "+(job?.title ?? "Unspecified role")+". Job description: "+(job?.description ?? "Not supplied")+". Required skills: "+skills.join(", ")+". Create 3 concise behavioural questions, each tied to a distinct job-related competency. Ask for a real example, the candidate's personal actions and outcome. Do not ask about protected or personal characteristics. No scoring, no hiring decision."
+      "Create an interview question plan as strict JSON only. Return an object with a questions array; each item must have competency and question_text string fields. Role: "+(job?.title ?? "Unspecified role")+". Job description: "+(job?.description ?? "Not supplied")+". Required skills: "+skills.join(", ")+". Create 3 concise behavioural questions, each tied to a distinct job-related competency. Ask for a real example, the candidate's personal actions and outcome. Do not ask about protected or personal characteristics. No scoring, no hiring decision."
     ));
     const prompts = (aiPlan?.questions ?? []).filter(q => q && typeof q.competency === "string" && typeof q.question_text === "string").slice(0, 4);
     if (!prompts.length) {
@@ -147,7 +147,7 @@ Deno.serve(async (req: Request) => {
     const alreadyFollowed = question.is_follow_up || question.question_type === "follow_up";
     if (!alreadyFollowed) {
       const model = parseModelJson<{follow_up?: string | null}>(await askInterviewAI(
-        "You are a structured, fair job interview interviewer. Based only on the answer below, decide whether one concise follow-up is needed to clarify the candidate's personal contribution, reasoning, evidence or outcome. If the answer already covers these clearly, return {\\"follow_up\\":null}. Otherwise return {\\"follow_up\\":\\"one neutral, specific follow-up question\\"}. Do not infer ability from writing style, accent, emotion or identity. Do not ask about protected or personal characteristics. Competency: "+String(question.competency ?? "Role experience")+". Original question: "+String(question.question_text ?? "")+". Candidate answer: "+answer.slice(0, 7000)+". Return strict JSON only."
+        "You are a structured, fair job interview interviewer. Based only on the answer below, decide whether one concise follow-up is needed to clarify the candidate's personal contribution, reasoning, evidence or outcome. If the answer already covers these clearly, return an object with follow_up set to null. Otherwise return an object with follow_up set to one neutral, specific follow-up question. Do not infer ability from writing style, accent, emotion or identity. Do not ask about protected or personal characteristics. Competency: "+String(question.competency ?? "Role experience")+". Original question: "+String(question.question_text ?? "")+". Candidate answer: "+answer.slice(0, 7000)+". Return strict JSON only."
       ));
       const followUpText = model?.follow_up?.trim();
       if (followUpText && followUpText.length <= 500) {
