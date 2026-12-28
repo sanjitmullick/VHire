@@ -6,7 +6,7 @@ import { isSupabaseConfigured, supabase } from "./lib/supabase";
 type Profile={user_id:string;account_type:"candidate"|"recruiter";display_name:string};
 type Membership={tenant_id:string;role:string;tenants?:{name:string}|null};
 type Job={id:string;tenant_id:string;title:string;description:string;location:string|null;employment_type:string;required_skills:string[];status:string;created_at:string};
-type Application={id:string;job_id:string;candidate_user_id:string;status:string;created_at:string;jobs?:{title:string}|null;candidate_shared?:boolean;candidate_display_name?:string|null;candidate_headline?:string|null;candidate_location?:string|null;candidate_skills?:string[];candidate_experience_years?:number|null;cv_signed_url?:string|null};
+type Application={id:string;job_id:string;tenant_id:string;candidate_user_id:string;status:string;created_at:string;jobs?:{title:string}|null;candidate_shared?:boolean;candidate_display_name?:string|null;candidate_headline?:string|null;candidate_location?:string|null;candidate_skills?:string[];candidate_experience_years?:number|null;cv_signed_url?:string|null};
 type Evidence={id:string;evidence_type:string;title:string;description:string;source:string;verification_status:string};
 type Consent={id:string;tenant_id:string;purpose:string;recipient_name:string|null;status:string;expires_at:string|null};
 
@@ -38,7 +38,7 @@ export default function App(){
    const [{data:p},{data:j},{data:a},{data:e},{data:c}]=await Promise.all([
     supabase.from("candidate_profiles").select("*").eq("user_id",session.user.id).maybeSingle(),
     supabase.from("jobs").select("*").eq("status","open").order("created_at",{ascending:false}),
-    supabase.from("applications").select("id,job_id,candidate_user_id,status,created_at,jobs(title)").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
+    supabase.from("applications").select("id,job_id,tenant_id,candidate_user_id,status,created_at,jobs(title)").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
     supabase.from("passport_evidence").select("*").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false}),
     supabase.from("candidate_consents").select("id,tenant_id,purpose,recipient_name,status,expires_at").eq("candidate_user_id",session.user.id).order("created_at",{ascending:false})
    ]);
@@ -66,6 +66,16 @@ export default function App(){
  async function apply(job:Job){if(!supabase||!session)return;const {error}=await supabase.from("applications").insert({job_id:job.id,tenant_id:job.tenant_id,candidate_user_id:session.user.id});setMessage(error?.code==="23505"?"You've already applied for this role.":error?.message??"Application submitted.");if(!error)void loadData()}
  async function addEvidence(e:FormEvent){e.preventDefault();if(!supabase||!session)return;const {error}=await supabase.from("passport_evidence").insert({candidate_user_id:session.user.id,evidence_type:evType,title:evTitle,description:evDesc,source:"candidate_provided"});if(error)setMessage(error.message);else{setEvTitle("");setEvDesc("");setMessage("Evidence added to your Talent Passport.");void loadData()}}
  async function updateApplication(a:Application,status:string){if(!supabase)return;const {error}=await supabase.from("applications").update({status,updated_at:new Date().toISOString()}).eq("id",a.id);setMessage(error?.message??"Application status updated.");if(!error)void loadData()}
+ async function manageSharing(tenantId:string,action:"grant"|"withdraw",consentId?:string){
+  if(!supabase)return;
+  setBusy(true);setMessage("");
+  const {data,error}=await supabase.functions.invoke("manage-candidate-consent",{body:action==="grant"?{action:"grant",tenant_id:tenantId,purpose:"talent_passport_sharing",notice_version:"2026-12-28"}:{action:"withdraw",consent_id:consentId}});
+  setBusy(false);
+  if(error){setMessage(error.message);return}
+  if(data?.error){setMessage(String(data.error));return}
+  setMessage(action==="grant"?"Talent Passport sharing enabled for this workspace.":"Sharing consent withdrawn.");
+  await loadData();
+ }
  async function signOut(){await supabase?.auth.signOut()}
  const applied=new Set(applications.map(a=>a.job_id));
  const recommended=useMemo(()=>jobs.map(j=>({job:j,score:j.required_skills.length?Math.round(j.required_skills.filter(s=>skills.toLowerCase().includes(s.toLowerCase())).length/j.required_skills.length*100):0})).sort((a,b)=>b.score-a.score),[jobs,skills]);
