@@ -19,7 +19,7 @@ async function askInterviewAI(instruction: string): Promise<string | null> {
     if (!response.ok) return null;
     const stream = await response.text();
     const pieces: string[] = [];
-    for (const line of stream.split("\\n")) {
+    for (const line of stream.split("\n")) {
       if (!line.startsWith("data:")) continue;
       const payload = line.slice(5).trim();
       if (!payload || payload === "[DONE]") continue;
@@ -144,20 +144,25 @@ Deno.serve(async (req: Request) => {
     const { error } = await admin.from("interview_questions").update({ answer_text: answer, answered_at: new Date().toISOString() }).eq("id", question.id).is("answer_text", null);
     if (error) return json({ error: "Could not save your answer." }, 500);
     let followUp = null;
-    const hasConcreteOutcome = /\d|percent|%|revenue|cost|time saved|deadline|users|customers|team of/i.test(answer);
     const alreadyFollowed = question.is_follow_up || question.question_type === "follow_up";
-    if (!alreadyFollowed && answer.length < 500 && !hasConcreteOutcome) {
-      const { data: last } = await admin.from("interview_questions").select("sequence").eq("interview_id", interview.id).order("sequence", { ascending: false }).limit(1).maybeSingle();
-      const { data: inserted } = await admin.from("interview_questions").insert({
-        interview_id: interview.id, sequence: (last?.sequence ?? question.sequence) + 1,
-        question_text: "What changed as a result of your contribution? If possible, give a concrete example or measurable outcome.",
-        follow_up_to: question.id, competency: question.competency, question_type: "follow_up", is_follow_up: true,
-      }).select("id,sequence,question_text,competency,question_type").single();
-      followUp = inserted ?? null;
+    if (!alreadyFollowed) {
+      const model = parseModelJson<{follow_up?: string | null}>(await askInterviewAI(
+        "You are a structured, fair job interview interviewer. Based only on the answer below, decide whether one concise follow-up is needed to clarify the candidate's personal contribution, reasoning, evidence or outcome. If the answer already covers these clearly, return {\\"follow_up\\":null}. Otherwise return {\\"follow_up\\":\\"one neutral, specific follow-up question\\"}. Do not infer ability from writing style, accent, emotion or identity. Do not ask about protected or personal characteristics. Competency: "+String(question.competency ?? "Role experience")+". Original question: "+String(question.question_text ?? "")+". Candidate answer: "+answer.slice(0, 7000)+". Return strict JSON only."
+      ));
+      const followUpText = model?.follow_up?.trim();
+      if (followUpText && followUpText.length <= 500) {
+        const { data: last } = await admin.from("interview_questions").select("sequence").eq("interview_id", interview.id).order("sequence", { ascending: false }).limit(1).maybeSingle();
+        const { data: inserted } = await admin.from("interview_questions").insert({
+          interview_id: interview.id, sequence: (last?.sequence ?? question.sequence) + 1,
+          question_text: followUpText, follow_up_to: question.id, competency: question.competency,
+          question_type: "follow_up", is_follow_up: true,
+        }).select("id,sequence,question_text,competency,question_type").single();
+        followUp = inserted ?? null;
+      }
     }
     const { data: next } = await admin.from("interview_questions").select("id,sequence,question_text,competency,question_type")
       .eq("interview_id", interview.id).is("answer_text", null).order("sequence").limit(1).maybeSingle();
-    return json({ saved: true, follow_up: followUp, next_question: next ?? null, adaptation: "evidence_probe_rules_v1" });
+    return json({ saved: true, follow_up: followUp, next_question: next ?? null, adaptation: "llm_adaptive_follow_up_with_safe_fallback" });
   }
 
   if (body.action === "complete") {
