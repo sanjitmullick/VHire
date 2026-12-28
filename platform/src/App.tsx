@@ -6,7 +6,7 @@ import { isSupabaseConfigured, supabase } from "./lib/supabase";
 type Profile={user_id:string;account_type:"candidate"|"recruiter";display_name:string};
 type Membership={tenant_id:string;role:string;tenants?:{name:string}|null};
 type Job={id:string;tenant_id:string;title:string;description:string;location:string|null;employment_type:string;required_skills:string[];status:string;created_at:string};
-type Application={id:string;job_id:string;candidate_user_id:string;status:string;created_at:string;jobs?:{title:string}|null};
+type Application={id:string;job_id:string;candidate_user_id:string;status:string;created_at:string;jobs?:{title:string}|null;candidate_shared?:boolean;candidate_display_name?:string|null;candidate_headline?:string|null;candidate_location?:string|null;candidate_skills?:string[];candidate_experience_years?:number|null;cv_signed_url?:string|null};
 type Evidence={id:string;evidence_type:string;title:string;description:string;source:string;verification_status:string};
 
 export default function App(){
@@ -47,9 +47,9 @@ export default function App(){
    if(!tenantIds.length)return;
    const [{data:j},{data:a}]=await Promise.all([
     supabase.from("jobs").select("*").in("tenant_id",tenantIds).order("created_at",{ascending:false}),
-    supabase.from("applications").select("id,job_id,candidate_user_id,status,created_at,jobs(title)").in("tenant_id",tenantIds).order("created_at",{ascending:false})
+    supabase.functions.invoke("recruiter-applications",{body:{tenant_ids:tenantIds}})
    ]);
-   setJobs((j??[]) as Job[]);setApplications((a??[]) as unknown as Application[]);
+   setJobs((j??[]) as Job[]);setApplications(((a as any)?.applications??[]) as Application[]);
   }
  }
  useEffect(()=>{if(profile)void loadData()},[profile?.user_id,memberships.length]);
@@ -79,7 +79,7 @@ export default function App(){
  {profile?.account_type==="candidate"&&tab==="applications"&&<><h2>Your applications</h2><div className="cards">{applications.map(a=><article className="job-card" key={a.id}><h3>{a.jobs?.title??"Job application"}</h3><span className="pill">{a.status.replace("_"," ")}</span><p className="small">Submitted {new Date(a.created_at).toLocaleDateString()}</p></article>)}</div></>}
  {profile?.account_type==="candidate"&&tab==="talent passport"&&<section className="panel wide"><h2>Your Talent Passport</h2><p className="muted">Build reusable evidence. Candidate-provided and AI-assessed evidence is clearly distinguished from independently verified credentials.</p><form onSubmit={addEvidence}><label>Evidence type<select value={evType} onChange={e=>setEvType(e.target.value)}>{["experience","skill","project","qualification","certification","reference"].map(x=><option key={x}>{x}</option>)}</select></label><label>Title<input required value={evTitle} onChange={e=>setEvTitle(e.target.value)}/></label><label>Description<textarea value={evDesc} onChange={e=>setEvDesc(e.target.value)}/></label><button>Add evidence</button></form><div className="cards">{evidence.map(x=><article className="job-card" key={x.id}><span className="pill">{x.verification_status}</span><h3>{x.title}</h3><p>{x.description}</p><p className="small">{x.evidence_type} · {x.source.replace("_"," ")}</p></article>)}</div></section>}
  {profile?.account_type==="recruiter"&&tab==="jobs"&&<><section className="panel wide"><h2>Publish a role</h2><form onSubmit={createJob}><label>Job title<input required value={jobTitle} onChange={e=>setJobTitle(e.target.value)}/></label><label>Location<input value={jobLocation} onChange={e=>setJobLocation(e.target.value)}/></label><label>Required skills, separated by commas<input value={jobSkills} onChange={e=>setJobSkills(e.target.value)}/></label><label>Job description<textarea required rows={5} value={jobDesc} onChange={e=>setJobDesc(e.target.value)}/></label><button disabled={busy||!memberships.length}>Publish job</button></form></section><h2>Your jobs</h2><div className="cards">{jobs.map(j=><article className="job-card" key={j.id}><span className="pill">{j.status}</span><h3>{j.title}</h3><p>{j.location}</p><p className="small">{j.required_skills.join(", ")}</p></article>)}</div></>}
- {profile?.account_type==="recruiter"&&tab==="applications"&&<><h2>Applications received</h2><div className="cards">{applications.map(a=><article className="job-card" key={a.id}><h3>{a.jobs?.title??"Application"}</h3><p className="small">Candidate ID: {a.candidate_user_id}</p><select value={a.status} onChange={e=>void updateApplication(a,e.target.value)}>{["submitted","under_review","interview","client_review","offer","hired","not_selected","withdrawn"].map(x=><option key={x}>{x}</option>)}</select></article>)}</div></>}
+ {profile?.account_type==="recruiter"&&tab==="applications"&&<><h2>Applications received</h2><div className="cards">{applications.map(a=><article className="job-card" key={a.id}><h3>{a.jobs?.title??"Application"}</h3><p className="small">{a.candidate_shared?<>Candidate: {a.candidate_display_name??"Candidate"}{a.candidate_headline?" · "+a.candidate_headline:""}{a.candidate_location?" · "+a.candidate_location:""}{a.candidate_skills?.length?" · Skills: "+a.candidate_skills.join(", "):""}</>: "Candidate details are hidden until the candidate shares their Talent Passport with this workspace."}</p>{a.candidate_shared&&a.cv_signed_url&&<p><a href={a.cv_signed_url} target="_blank" rel="noreferrer">View shared CV (5-minute link)</a></p>}<select value={a.status} onChange={e=>void updateApplication(a,e.target.value)}>{["submitted","under_review","interview","client_review","offer","hired","not_selected","withdrawn"].map(x=><option key={x}>{x}</option>)}</select></article>)}</div></>}
  {message&&<p className="feedback">{message}</p>}</>}
  <footer>VHire · Evidence-led matching. Candidate consent. Human-led hiring decisions.</footer></main>
 }
