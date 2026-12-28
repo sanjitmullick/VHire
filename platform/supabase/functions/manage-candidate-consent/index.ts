@@ -79,6 +79,10 @@ Deno.serve(async (req: Request) => {
   const { data: tenant, error: tenantError } = await admin.from("tenants")
     .select("id").eq("id", body.tenant_id).maybeSingle();
   if (tenantError || !tenant) return json({ error: "Workspace not found." }, 404);
+  const { data: application, error: applicationError } = await admin.from("applications")
+    .select("id").eq("tenant_id", body.tenant_id).eq("candidate_user_id", candidateId).limit(1).maybeSingle();
+  if (applicationError) return json({ error: "Could not verify your application to this workspace." }, 500);
+  if (!application && body.purpose !== "profile_processing") return json({ error: "You can share with a workspace only after applying to one of its roles." }, 403);
 
   let expiresAt: string | null = null;
   if (body.expires_at) {
