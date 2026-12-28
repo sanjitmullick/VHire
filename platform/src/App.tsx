@@ -51,7 +51,7 @@ export default function App(){
     supabase.from("jobs").select("*").in("tenant_id",tenantIds).order("created_at",{ascending:false}),
     supabase.functions.invoke("recruiter-applications",{body:{tenant_ids:tenantIds}})
    ]);
-   setJobs((j??[]) as Job[]);setApplications((((a as any)?.data?.applications)??[]) as Application[]);
+   setJobs((j??[]) as Job[]);setApplications(((a as any)?.applications??[]) as Application[]);
   }
  }
  useEffect(()=>{if(profile)void loadData()},[profile?.user_id,memberships.length]);
