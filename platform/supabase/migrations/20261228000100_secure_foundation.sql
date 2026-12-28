@@ -1,6 +1,8 @@
 -- VHire Phase 1: secure multi-tenant foundation
 -- Supabase/PostgreSQL migration. Apply only to a dedicated development project first.
 -- No candidate CVs or interview media are stored by this migration.
+-- Writes to memberships, audit events and consent records must go through trusted
+-- server-side APIs using a server-only service role, never a browser-held secret.
 
 create extension if not exists pgcrypto;
 
@@ -94,43 +96,18 @@ alter table public.tenant_memberships enable row level security;
 alter table public.audit_events enable row level security;
 alter table public.candidate_consents enable row level security;
 
--- A user can see tenants only where they have an active membership.
 create policy tenants_select_member on public.tenants
   for select to authenticated
   using (public.vhire_has_tenant_role(id));
 
--- Members can see active tenant membership records for their own tenant.
 create policy memberships_select_member on public.tenant_memberships
   for select to authenticated
   using (public.vhire_has_tenant_role(tenant_id));
 
--- Only owners/admins can invite or change memberships. Application services must
--- validate invitation email and prevent privilege escalation before writes.
-create policy memberships_admin_insert on public.tenant_memberships
-  for insert to authenticated
-  with check (public.vhire_has_tenant_role(tenant_id, array['owner', 'admin']));
-
-create policy memberships_admin_update on public.tenant_memberships
-  for update to authenticated
-  using (public.vhire_has_tenant_role(tenant_id, array['owner', 'admin']))
-  with check (public.vhire_has_tenant_role(tenant_id, array['owner', 'admin']));
-
--- Audit events are readable by tenant members and insert-only. No update/delete
--- policies are intentionally provided.
 create policy audit_events_select_member on public.audit_events
   for select to authenticated
   using (public.vhire_has_tenant_role(tenant_id));
 
-create policy audit_events_insert_member on public.audit_events
-  for insert to authenticated
-  with check (
-    actor_user_id = auth.uid()
-    and public.vhire_has_tenant_role(tenant_id)
-  );
-
--- Candidates can read their own consent records. Tenant owners/admins can review
--- records for audit purposes. Consent writes are limited to the candidate or
--- tenant admins; service APIs must enforce purpose, recipient and notice details.
 create policy candidate_consents_select on public.candidate_consents
   for select to authenticated
   using (
@@ -138,29 +115,11 @@ create policy candidate_consents_select on public.candidate_consents
     or public.vhire_has_tenant_role(tenant_id, array['owner', 'admin'])
   );
 
-create policy candidate_consents_insert on public.candidate_consents
-  for insert to authenticated
-  with check (
-    public.vhire_has_tenant_role(tenant_id)
-    and (
-      candidate_user_id = auth.uid()
-      or public.vhire_has_tenant_role(tenant_id, array['owner', 'admin'])
-    )
-  );
+-- No authenticated INSERT/UPDATE/DELETE policies are granted here. Trusted
+-- server-side APIs perform writes after validating actor, tenant, role, consent
+-- purpose, recipient, notice version and allowed state transitions.
 
-create policy candidate_consents_update on public.candidate_consents
-  for update to authenticated
-  using (
-    candidate_user_id = auth.uid()
-    or public.vhire_has_tenant_role(tenant_id, array['owner', 'admin'])
-  )
-  with check (
-    candidate_user_id = auth.uid()
-    or public.vhire_has_tenant_role(tenant_id, array['owner', 'admin'])
-  );
-
--- Explicitly grant only the table operations required by these policies.
 grant select on public.tenants to authenticated;
-grant select, insert, update on public.tenant_memberships to authenticated;
-grant select, insert on public.audit_events to authenticated;
-grant select, insert, update on public.candidate_consents to authenticated;
+grant select on public.tenant_memberships to authenticated;
+grant select on public.audit_events to authenticated;
+grant select on public.candidate_consents to authenticated;
