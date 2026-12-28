@@ -8,6 +8,41 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
+const AI_ENDPOINT = "https://llm-chat-app-template.sanjitmullick75.workers.dev/api/chat";
+async function askInterviewAI(instruction: string): Promise<string | null> {
+  try {
+    const response = await fetch(AI_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Origin": "https://sanjitmullick.github.io" },
+      body: JSON.stringify({ messages: [{ role: "user", content: instruction }] }),
+    });
+    if (!response.ok) return null;
+    const stream = await response.text();
+    const pieces: string[] = [];
+    for (const line of stream.split("\\n")) {
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const item = JSON.parse(payload);
+        if (typeof item.response === "string") pieces.push(item.response);
+        else if (typeof item.text === "string") pieces.push(item.text);
+        else if (typeof item.delta?.content === "string") pieces.push(item.delta.content);
+      } catch { /* ignore non-JSON SSE lines */ }
+    }
+    return pieces.join("").trim() || null;
+  } catch { return null; }
+}
+function parseModelJson<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/^`+`+`?json?/i, "").replace(/`+`+`?$/, "").trim();
+  try { return JSON.parse(cleaned) as T; } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try { return JSON.parse(match[0]) as T; } catch { return null; }
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -62,9 +97,14 @@ Deno.serve(async (req: Request) => {
     if (error) return json({ error: "Could not schedule the interview." }, 500);
     const job = application.jobs as unknown as { title?: string; required_skills?: string[]; description?: string } | null;
     const skills = (job?.required_skills ?? []).filter((s: string) => typeof s === "string" && s.trim()).slice(0, 4);
-    const prompts = skills.length
-      ? skills.map((skill: string) => ({ competency: skill, question_text: "Tell me about a specific situation where you used "+skill+". What was the context, what did you personally do, and what was the outcome?" }))
-      : [{ competency: "Role experience", question_text: "Walk me through a recent piece of work that is relevant to this role. What was the situation, what did you personally do, and what was the outcome?" }];
+    const aiPlan = parseModelJson<{questions?: {competency:string;question_text:string}[]}>(await askInterviewAI(
+      "Create an interview question plan as strict JSON only: {\\"questions\\":[{\\"competency\\":string,\\"question_text\\":string}]}. Role: "+(job?.title ?? "Unspecified role")+". Job description: "+(job?.description ?? "Not supplied")+". Required skills: "+skills.join(", ")+". Create 3 concise behavioural questions, each tied to a distinct job-related competency. Ask for a real example, the candidate's personal actions and outcome. Do not ask about protected or personal characteristics. No scoring, no hiring decision."
+    ));
+    const prompts = (aiPlan?.questions ?? []).filter(q => q && typeof q.competency === "string" && typeof q.question_text === "string").slice(0, 4);
+    if (!prompts.length) {
+      const fallbackSkills = skills.length ? skills : ["Role experience"];
+      prompts.push(...fallbackSkills.map((skill: string) => ({ competency: skill, question_text: "Tell me about a specific situation where you used "+skill+". What was the context, what did you personally do, and what was the outcome?" })));
+    }
     const { error: questionError } = await admin.from("interview_questions").insert(prompts.map((p: {competency:string;question_text:string}, i: number) => ({
       interview_id: interview.id, sequence: i + 1, competency: p.competency, question_text: p.question_text, question_type: "primary", is_follow_up: false,
     })));
