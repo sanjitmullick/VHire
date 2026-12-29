@@ -109,7 +109,7 @@ Deno.serve(async (req: Request) => {
       interview_id: interview.id, sequence: i + 1, competency: p.competency, question_text: p.question_text, question_type: "primary", is_follow_up: false,
     })));
     if (questionError) { await admin.from("interviews").delete().eq("id", interview.id); return json({ error: "Interview was not created because its question plan could not be saved." }, 500); }
-    return json({ interview, questions: prompts, video_status: "provider_not_configured", message: "Interview scheduled. Live video room activation is pending provider configuration." }, 201);
+    return json({ interview, questions: prompts, video_status: "room_created_on_join", message: "Interview scheduled. The secure LiveKit room is provisioned when an authorised participant joins." }, 201);
   }
 
   if (!body.interview_id) return json({ error: "interview_id is required." }, 400);
@@ -129,7 +129,7 @@ Deno.serve(async (req: Request) => {
     if (error || !updated) return json({ error: "Could not start this interview." }, 409);
     const { data: questions } = await admin.from("interview_questions").select("id,sequence,question_text,competency,question_type")
       .eq("interview_id", interview.id).order("sequence");
-    return json({ interview: updated, questions: questions ?? [], video_status: "provider_not_configured", message: "The question workflow is ready, but live video is not available until a video provider is configured." });
+    return json({ interview: updated, questions: questions ?? [], video_status: "room_created_on_join", message: "The interview is in progress. The secure LiveKit room is provisioned when an authorised participant joins." });
   }
 
   if (body.action === "answer") {
@@ -149,7 +149,11 @@ Deno.serve(async (req: Request) => {
       const model = parseModelJson<{follow_up?: string | null}>(await askInterviewAI(
         "You are a structured, fair job interview interviewer. Based only on the answer below, decide whether one concise follow-up is needed to clarify the candidate's personal contribution, reasoning, evidence or outcome. If the answer already covers these clearly, return an object with follow_up set to null. Otherwise return an object with follow_up set to one neutral, specific follow-up question. Do not infer ability from writing style, accent, emotion or identity. Do not ask about protected or personal characteristics. Competency: "+String(question.competency ?? "Role experience")+". Original question: "+String(question.question_text ?? "")+". Candidate answer: "+answer.slice(0, 7000)+". Return strict JSON only."
       ));
-      const followUpText = model?.follow_up?.trim();
+      // If the AI service is unavailable or returns malformed output, use a neutral
+      // evidence-clarification prompt rather than silently skipping the adaptive step.
+      const followUpText = model
+        ? model.follow_up?.trim()
+        : "Could you describe the specific actions you personally took and the outcome you observed?";
       if (followUpText && followUpText.length <= 500) {
         const { data: last } = await admin.from("interview_questions").select("sequence").eq("interview_id", interview.id).order("sequence", { ascending: false }).limit(1).maybeSingle();
         const { data: inserted } = await admin.from("interview_questions").insert({
