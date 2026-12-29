@@ -121,6 +121,19 @@ Deno.serve(async (req: Request) => {
     .in("role", ["owner","admin","recruiter"]).maybeSingle();
   const isRecruiter = !!membership;
 
+  if (body.action === "review") {
+    if (!isRecruiter) return json({ error: "Only an authorised recruiter can review this interview." }, 403);
+    const { data: questions, error: reviewError } = await admin.from("interview_questions")
+      .select("id,sequence,question_text,competency,question_type,answer_text,answered_at")
+      .eq("interview_id", interview.id).order("sequence");
+    if (reviewError) return json({ error: "Could not load the interview report." }, 500);
+    return json({
+      interview: { id: interview.id, status: interview.status, scheduled_at: interview.scheduled_at, completed_at: interview.completed_at, recording_enabled: interview.recording_enabled === true, evidence_summary: interview.evidence_summary ?? null },
+      questions: questions ?? [],
+      recording: { available: false, message: "Video recording is not enabled for this interview. Only written answers are available for review." }
+    });
+  }
+
   if (body.action === "start") {
     if (!isCandidate) return json({ error: "Only the invited candidate can start this interview." }, 403);
     // A candidate may reload or revisit an interview after it has started.
