@@ -6,7 +6,7 @@ import { supabase } from "./lib/supabase";
 type RoomCredentials = { server_url: string; room_name: string; participant_token: string };
 type Question = { id: string; sequence: number; question_text: string; competency: string; question_type?: string };
 
-export function InterviewRoom({ interviewId }: { interviewId: string }) {
+export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId: string; mode?: "candidate" | "recruiter" }) {
   const [credentials, setCredentials] = useState<RoomCredentials | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -34,7 +34,7 @@ export function InterviewRoom({ interviewId }: { interviewId: string }) {
   }, [interviewId]);
 
   useEffect(() => {
-    if (!started || !questions.length || completed) return;
+    if (mode !== "candidate" || !started || !questions.length || completed) return;
     const current = questions[0];
     if (!current) return;
     if ("speechSynthesis" in window) {
@@ -43,7 +43,7 @@ export function InterviewRoom({ interviewId }: { interviewId: string }) {
       utterance.rate = 0.96;
       window.speechSynthesis.speak(utterance);
     }
-  }, [started, questions, completed]);
+  }, [mode, started, questions, completed]);
 
   async function startInterview() {
     if (!supabase) return;
@@ -105,10 +105,10 @@ export function InterviewRoom({ interviewId }: { interviewId: string }) {
   if (!credentials) return null;
 
   return <section className="panel wide">
-    <div className="job-top"><div><h2>Live AI interview</h2><p className="small">Room: {credentials.room_name}</p></div><span className="pill">Recording off</span></div>
-    <p className="small">Your interview is not recorded. The interviewer reads each question aloud where supported. You can answer by voice or text.</p>
-    {!started && !completed && <div className="panel"><h3>Ready to begin?</h3><p className="small">Allow microphone access if you want to use voice answers. You can always type your responses.</p><button disabled={busy} onClick={() => void startInterview()}>{busy ? "Starting…" : "Start AI interview"}</button></div>}
-    {started && !completed && <div className="panel">
+    <div className="job-top"><div><h2>{mode === "recruiter" ? "Live recruiter interview" : "Live AI interview"}</h2><p className="small">Room: {credentials.room_name}</p></div><span className="pill">Recording off</span></div>
+    <p className="small">{mode === "recruiter" ? "You are joining as the recruiter. The candidate can join this same live room. Recording is off." : "Your interview is not recorded. VHire reads AI-generated questions aloud where supported. You can answer by voice or text, and the AI may ask adaptive follow-ups."}</p>
+    {mode === "candidate" && !started && !completed && <div className="panel"><h3>Ready to begin?</h3><p className="small">Allow microphone access if you want to use voice answers. You can always type your responses.</p><button disabled={busy} onClick={() => void startInterview()}>{busy ? "Starting…" : "Start AI interview"}</button></div>}
+    {mode === "candidate" && started && !completed && <div className="panel">
       <div className="job-top"><h3>Question {questions[0]?.sequence ?? "complete"}</h3><span className="pill">{questions[0]?.competency ?? "Interview"}</span></div>
       {questions.length ? <>
         <h3>{questions[0].question_text}</h3>
@@ -118,7 +118,7 @@ export function InterviewRoom({ interviewId }: { interviewId: string }) {
         <button disabled={busy || answer.trim().length < 10} onClick={() => void submitAnswer()}>{busy ? "Saving…" : "Submit answer"}</button>
       </> : <><p>All planned questions have been answered.</p><button disabled={busy} onClick={() => void finishInterview()}>{busy ? "Finishing…" : "Complete interview"}</button></>}
     </div>}
-    {completed && <div className="panel"><h3>Interview completed</h3><p>Your responses have been saved as candidate-provided evidence. A human reviewer must make any hiring decision.</p></div>}
+    {mode === "candidate" && completed && <div className="panel"><h3>Interview completed</h3><p>Your responses have been saved as candidate-provided evidence. A human reviewer must make any hiring decision.</p></div>}
     {error && <p className="feedback">{error}</p>}
     <div className="panel"><h3>Video room</h3><LiveKitRoom serverUrl={credentials.server_url} token={credentials.participant_token} connect={true} video={true} audio={true} data-lk-theme="default" style={{ minHeight: "420px", background: "#111827", borderRadius: "14px", overflow: "hidden" }}>
       <VideoConference /><RoomAudioRenderer /><ControlBar controls={{ microphone: true, camera: true, screenShare: false, leave: true }} />
