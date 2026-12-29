@@ -40,7 +40,7 @@ export default function App(){
    if(typeof meta.organization_name==="string")setOrg(meta.organization_name);
   }
  }
- useEffect(()=>{if(session?.user.id)void loadWorkspace(session.user.id);else{setProfile(null);setMemberships([]);setSetup(false)}},[session?.user.id]);
+ useEffect(()=>{if(session?.user.id)void loadWorkspace(session.user.id);else{setProfile(null);setMemberships([]);setSetup(false);setJobs([]);setApplications([]);setEvidence([]);setConsents([]);setInterviews([]);setActiveInterview(null);setMessage("");setTab("overview")}},[session?.user.id]);
  async function loadData(){
   if(!supabase||!session||!profile)return;
   if(profile.account_type==="candidate"){
