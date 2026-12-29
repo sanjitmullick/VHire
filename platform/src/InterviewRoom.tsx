@@ -6,6 +6,18 @@ import { supabase } from "./lib/supabase";
 type RoomCredentials = { server_url: string; room_name: string; participant_token: string };
 type Question = { id: string; sequence: number; question_text: string; competency: string; question_type?: string };
 
+async function functionErrorMessage(error: any, fallback: string): Promise<string> {
+  try {
+    const response = error?.context;
+    if (response && typeof response.clone === "function") {
+      const body = await response.clone().json();
+      if (typeof body?.error === "string") return body.error;
+      if (typeof body?.message === "string") return body.message;
+    }
+  } catch { /* keep the safe fallback below */ }
+  return error?.message || fallback;
+}
+
 export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId: string; mode?: "candidate" | "recruiter" }) {
   const [credentials, setCredentials] = useState<RoomCredentials | null>(null);
   const [error, setError] = useState("");
@@ -25,7 +37,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
       if (!supabase) { setError("VHire is not connected to Supabase."); setLoading(false); return; }
       const { data, error: invokeError } = await supabase.functions.invoke("livekit-room-token", { body: { interview_id: interviewId } });
       if (cancelled) return;
-      if (invokeError || data?.error) setVideoError(data?.error ?? invokeError?.message ?? "Could not connect to the interview room.");
+      if (invokeError || data?.error) setVideoError(data?.error ?? await functionErrorMessage(invokeError, "Could not connect to the interview room."));
       else if (!data?.server_url || !data?.participant_token) setVideoError("The interview room did not return valid connection details.");
       else setCredentials({ server_url: data.server_url, room_name: data.room_name, participant_token: data.participant_token });
       setLoading(false);
@@ -51,7 +63,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
     setBusy(true); setError("");
     const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", { body: { action: "start", interview_id: interviewId } });
     setBusy(false);
-    if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not start interview."); return; }
+    if (callError || data?.error) { setError(data?.error ?? await functionErrorMessage(callError, "Could not start interview.")); return; }
     setQuestions(data.questions ?? []);
     setStarted(true);
   }
@@ -92,7 +104,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
       body: { action: "answer", interview_id: interviewId, question_id: current.id, answer_text: answer.trim() },
     });
     setBusy(false);
-    if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not save answer."); return; }
+    if (callError || data?.error) { setError(data?.error ?? await functionErrorMessage(callError, "Could not save answer.")); return; }
     const next = data.next_question as Question | null;
     setAnswer("");
     if (next) setQuestions([next]);
@@ -104,7 +116,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
     setBusy(true);
     const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", { body: { action: "complete", interview_id: interviewId } });
     setBusy(false);
-    if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not complete interview."); return; }
+    if (callError || data?.error) { setError(data?.error ?? await functionErrorMessage(callError, "Could not complete interview.")); return; }
     recognition.current?.stop?.();
     setCompleted(true); window.speechSynthesis?.cancel?.();
   }
