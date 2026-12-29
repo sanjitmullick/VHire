@@ -70,13 +70,20 @@ Deno.serve(async (req: Request) => {
     const { data: membership } = await admin.from("tenant_memberships").select("role")
       .eq("tenant_id", application.tenant_id).eq("user_id", userId).eq("status", "active")
       .in("role", ["owner","admin","recruiter"]).maybeSingle();
-    if (!membership) return json({ error: "Only an authorised recruiter can schedule an interview." }, 403);
+    const candidateSelfSchedule = application.candidate_user_id === userId;
+    if (!membership && !candidateSelfSchedule) return json({ error: "Only the applicant or an authorised recruiter can create this interview." }, 403);
     let scheduledAt: string | null = null;
     if (body.scheduled_at) {
       const parsed = new Date(body.scheduled_at);
       if (!Number.isFinite(parsed.getTime()) || parsed.getTime() < Date.now() - 60000) return json({ error: "Choose a valid future interview time." }, 400);
       scheduledAt = parsed.toISOString();
     }
+    // A candidate can start their own role interview immediately after applying.
+    // Reuse an existing active interview rather than creating duplicates.
+    const { data: existingInterview } = await admin.from("interviews").select("*")
+      .eq("application_id", application.id).in("status", ["scheduled", "in_progress", "completed"])
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (existingInterview) return json({ interview: existingInterview, reused: true, message: "An interview already exists for this application." });
     const recordingEnabled = body.recording_enabled === true;
     let consentId: string | null = null;
     if (recordingEnabled) {
