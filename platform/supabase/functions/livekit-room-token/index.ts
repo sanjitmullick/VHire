@@ -19,9 +19,11 @@ Deno.serve(async (req: Request) => {
   if (secretKeys) { try { serviceKey = JSON.parse(secretKeys).default ?? serviceKey; } catch { /* fallback */ } }
   if (!supabaseUrl || !serviceKey) return json({ error: "Server configuration is incomplete." }, 500);
 
+  // Accept the exact mixed-case labels used in the first dashboard setup too.
+  // Supabase secret names are case-sensitive, so these aliases avoid a needless setup loop.
   const livekitUrl = Deno.env.get("LIVEKIT_URL");
-  const livekitKey = Deno.env.get("LIVEKIT_API_KEY");
-  const livekitSecret = Deno.env.get("LIVEKIT_API_SECRET");
+  const livekitKey = Deno.env.get("LIVEKIT_API_KEY") ?? Deno.env.get("LiveKit_API_KEY") ?? Deno.env.get("Livekit_API_KEY");
+  const livekitSecret = Deno.env.get("LIVEKIT_API_SECRET") ?? Deno.env.get("LiveKit_API_SECRET") ?? Deno.env.get("Livekit_API_Secret") ?? Deno.env.get("Livekit_API_SECRET");
   if (!livekitUrl || !livekitKey || !livekitSecret) {
     return json({ error: "LiveKit credentials are not configured in Supabase Edge Function secrets." }, 503);
   }
@@ -56,7 +58,13 @@ Deno.serve(async (req: Request) => {
   const roomService = new RoomServiceClient(livekitUrl, livekitKey, livekitSecret);
   try {
     if (!interview.provider_room_id) {
-      await roomService.createRoom({ name: roomName, emptyTimeout: 15 * 60, maxParticipants: 3 });
+      try {
+        await roomService.createRoom({ name: roomName, emptyTimeout: 15 * 60, maxParticipants: 3 });
+      } catch (createError) {
+        // A retry or simultaneous join may have created the room already.
+        const existingRooms = await roomService.listRooms([roomName]);
+        if (!existingRooms.some((room) => room.name === roomName)) throw createError;
+      }
       const { error: updateError } = await admin.from("interviews").update({
         provider_name: "livekit", provider_room_id: roomName, provider_join_url: livekitUrl,
       }).eq("id", interview.id).is("provider_room_id", null);
