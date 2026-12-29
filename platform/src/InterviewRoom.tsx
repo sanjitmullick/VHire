@@ -18,7 +18,7 @@ async function functionErrorMessage(error: any, fallback: string): Promise<strin
   return error?.message || fallback;
 }
 
-export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId: string; mode?: "candidate" | "recruiter" }) {
+export function InterviewRoom({ interviewId, mode = "candidate", autoStart = false }: { interviewId: string; mode?: "candidate" | "recruiter"; autoStart?: boolean }) {
   const [credentials, setCredentials] = useState<RoomCredentials | null>(null);
   const [error, setError] = useState("");
   const [videoError, setVideoError] = useState("");
@@ -29,7 +29,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [voiceState, setVoiceState] = useState("Voice answers are optional. You can type instead.");
-  const recognition = useRef<any>(null);
+  const recognition = useRef<any>(null);\n  const autoStarted = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,7 +68,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
     setStarted(true);
   }
 
-  function startVoiceInput() {
+  useEffect(() => {\n    if (autoStart && mode === "candidate" && !autoStarted.current) {\n      autoStarted.current = true;\n      void startInterview();\n    }\n  }, [autoStart, mode, interviewId]);\n\n  function startVoiceInput() {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) { setVoiceState("Speech recognition is not available in this browser. Please type your answer."); return; }
     const instance = new SpeechRecognition();
