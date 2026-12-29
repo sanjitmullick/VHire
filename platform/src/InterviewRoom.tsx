@@ -31,7 +31,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
       setLoading(false);
     }
     void connect();
-    return () => { cancelled = true; recognition.current?.stop?.(); };
+    return () => { cancelled = true; recognition.current?.stop?.(); window.speechSynthesis?.cancel?.(); };
   }, [interviewId]);
 
   useEffect(() => {
@@ -62,11 +62,17 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
     const instance = new SpeechRecognition();
     recognition.current = instance;
     instance.lang = "en-IN";
+    // Commit only final recognition results. Appending interim results caused
+    // the same spoken words to appear repeatedly as the browser revised them.
     instance.continuous = true;
-    instance.interimResults = true;
+    instance.interimResults = false;
     instance.onresult = (event: any) => {
-      let transcript = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      const transcript = Array.from(event.results as any[])
+        .slice(event.resultIndex)
+        .filter((result: any) => result.isFinal)
+        .map((result: any) => String(result[0]?.transcript ?? "").trim())
+        .filter(Boolean)
+        .join(" ");
       if (transcript) setAnswer(previous => previous ? previous + " " + transcript : transcript);
     };
     instance.onerror = () => setVoiceState("Voice input stopped. You can continue by typing.");
@@ -80,6 +86,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
   async function submitAnswer() {
     const current = questions[0];
     if (!supabase || !current || answer.trim().length < 10) return;
+    recognition.current?.stop?.();
     setBusy(true); setError("");
     const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", {
       body: { action: "answer", interview_id: interviewId, question_id: current.id, answer_text: answer.trim() },
@@ -98,6 +105,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
     const { data, error: callError } = await supabase.functions.invoke("interview-orchestrator", { body: { action: "complete", interview_id: interviewId } });
     setBusy(false);
     if (callError || data?.error) { setError(data?.error ?? callError?.message ?? "Could not complete interview."); return; }
+    recognition.current?.stop?.();
     setCompleted(true); window.speechSynthesis?.cancel?.();
   }
 
