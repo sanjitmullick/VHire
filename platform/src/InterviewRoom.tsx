@@ -29,7 +29,8 @@ export function InterviewRoom({ interviewId, mode = "candidate", autoStart = fal
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [voiceState, setVoiceState] = useState("Voice answers are optional. You can type instead.");
-  const recognition = useRef<any>(null);\n  const autoStarted = useRef(false);
+  const recognition = useRef<any>(null);
+  const autoStarted = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,7 +69,14 @@ export function InterviewRoom({ interviewId, mode = "candidate", autoStart = fal
     setStarted(true);
   }
 
-  useEffect(() => {\n    if (autoStart && mode === "candidate" && !autoStarted.current) {\n      autoStarted.current = true;\n      void startInterview();\n    }\n  }, [autoStart, mode, interviewId]);\n\n  function startVoiceInput() {
+  useEffect(() => {
+    if (autoStart && mode === "candidate" && !autoStarted.current) {
+      autoStarted.current = true;
+      void startInterview();
+    }
+  }, [autoStart, mode, interviewId]);
+
+  function startVoiceInput() {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) { setVoiceState("Speech recognition is not available in this browser. Please type your answer."); return; }
     const instance = new SpeechRecognition();
