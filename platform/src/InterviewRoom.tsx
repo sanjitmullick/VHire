@@ -105,7 +105,7 @@ export function InterviewRoom({ interviewId, mode = "candidate" }: { interviewId
   if (mode === "recruiter" && videoError && !credentials) return <div className="panel"><h3>Unable to join live video interview</h3><p className="feedback">{videoError}</p><p className="small">The AI question workflow is separate. The administrator needs to verify the LiveKit settings for recruiter-led video sessions.</p></div>;
 
   return <section className="panel wide">
-    <div className="job-top"><div><h2>{mode === "recruiter" ? "Live recruiter interview" : "Live AI interview"}</h2><p className="small">Room: {credentials.room_name}</p></div><span className="pill">Recording off</span></div>
+    <div className="job-top"><div><h2>{mode === "recruiter" ? "Live recruiter interview" : "Live AI interview"}</h2><p className="small">Room: {credentials?.room_name ?? "AI interview"}</p></div><span className="pill">Recording off</span></div>
     <p className="small">{mode === "recruiter" ? "You are joining as the recruiter. The candidate can join this same live room. Recording is off." : "Your interview is not recorded. VHire reads AI-generated questions aloud where supported. You can answer by voice or text, and the AI may ask adaptive follow-ups."}</p>
     {mode === "candidate" && !started && !completed && <div className="panel"><h3>Ready to begin?</h3><p className="small">Allow microphone access if you want to use voice answers. You can always type your responses.</p><button disabled={busy} onClick={() => void startInterview()}>{busy ? "Starting…" : "Start AI interview"}</button></div>}
     {mode === "candidate" && started && !completed && <div className="panel">
