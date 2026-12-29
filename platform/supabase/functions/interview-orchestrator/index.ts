@@ -123,13 +123,27 @@ Deno.serve(async (req: Request) => {
 
   if (body.action === "start") {
     if (!isCandidate) return json({ error: "Only the invited candidate can start this interview." }, 403);
-    if (interview.status !== "scheduled") return json({ error: "This interview is not awaiting start." }, 409);
-    const { data: updated, error } = await admin.from("interviews").update({ status: "in_progress", started_at: new Date().toISOString() })
-      .eq("id", interview.id).eq("status", "scheduled").select("*").maybeSingle();
-    if (error || !updated) return json({ error: "Could not start this interview." }, 409);
-    const { data: questions } = await admin.from("interview_questions").select("id,sequence,question_text,competency,question_type")
-      .eq("interview_id", interview.id).order("sequence");
-    return json({ interview: updated, questions: questions ?? [], video_status: "room_created_on_join", message: "The interview is in progress. The secure LiveKit room is provisioned when an authorised participant joins." });
+    // A candidate may reload or revisit an interview after it has started.
+    // Treat start as an idempotent resume in that case instead of returning 409.
+    if (interview.status !== "scheduled" && interview.status !== "in_progress") {
+      return json({ error: "This interview is no longer available to start." }, 409);
+    }
+    let activeInterview = interview;
+    if (interview.status === "scheduled") {
+      const { data: updated, error } = await admin.from("interviews").update({ status: "in_progress", started_at: new Date().toISOString() })
+        .eq("id", interview.id).eq("status", "scheduled").select("*").maybeSingle();
+      if (error) return json({ error: "Could not start this interview." }, 409);
+      if (updated) activeInterview = updated;
+      else {
+        const { data: latest } = await admin.from("interviews").select("*").eq("id", interview.id).maybeSingle();
+        if (!latest || latest.status !== "in_progress") return json({ error: "Could not start this interview. Refresh and try again." }, 409);
+        activeInterview = latest;
+      }
+    }
+    const { data: questions, error: questionError } = await admin.from("interview_questions").select("id,sequence,question_text,competency,question_type")
+      .eq("interview_id", interview.id).is("answer_text", null).order("sequence");
+    if (questionError) return json({ error: "Could not load the remaining interview questions." }, 500);
+    return json({ interview: activeInterview, questions: questions ?? [], video_status: "room_created_on_join", resumed: interview.status === "in_progress", message: "The interview is in progress. You can continue from your next unanswered question." });
   }
 
   if (body.action === "answer") {
